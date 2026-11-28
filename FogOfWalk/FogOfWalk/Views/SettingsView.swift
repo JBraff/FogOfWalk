@@ -34,7 +34,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Map")
                 } footer: {
-                    Text("Trail draws a line through the squares you walked today. Spotlight leaves only today\u{2019}s squares fully clear. Tap the today count on the map to switch between new and walked squares.")
+                    Text("Trail draws a line through the squares you visited today. Spotlight leaves only today\u{2019}s squares fully clear. Tap the today count on the map to switch between new and visited squares.")
                 }
 
                 Section {

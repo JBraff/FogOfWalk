@@ -6,7 +6,8 @@ enum TodayHighlight: String {
     case off
     /// Cells first visited today.
     case newToday
-    /// Every cell walked today, including cells first visited on an earlier day.
+    /// Every cell visited today, including cells first visited on an earlier day. The case
+    /// keeps its original name because its raw value is persisted.
     case walkedToday
 
     var next: TodayHighlight {
@@ -19,6 +20,22 @@ enum TodayHighlight: String {
 
     var basis: HighlightBasis {
         self == .walkedToday ? .lastVisited : .firstVisited
+    }
+
+    /// The map's today count. Wording is travel-neutral: visits count by any means of travel.
+    func countText(newToday: Int, visitedToday: Int) -> String {
+        self == .walkedToday ? "\(visitedToday) visited today" : "\(newToday) new today"
+    }
+
+    func accessibilityLabel(newToday: Int, visitedToday: Int) -> String {
+        switch self {
+        case .off:
+            "\(newToday) new today. Tap to highlight new areas."
+        case .newToday:
+            "Highlighting \(newToday) new today. Tap to highlight every area visited today."
+        case .walkedToday:
+            "Highlighting \(visitedToday) visited today. Tap to turn off."
+        }
     }
 }
 
@@ -65,12 +82,21 @@ final class GridSettings {
         }
     }
 
+    /// Whether the map draws the blue location dot and its direction pointer. Hiding them
+    /// changes only the display: recording and recenter keep working.
+    var showLocationMarker: Bool {
+        didSet {
+            defaults?.set(showLocationMarker, forKey: Keys.showLocationMarker)
+        }
+    }
+
     private enum Keys {
         static let todayHighlight = "com.fogofwalk.todayHighlight"
         /// The earlier on/off setting, read once when `todayHighlight` is unset.
         static let legacyHighlightToday = "com.fogofwalk.highlightToday"
         static let showLandmarks  = "com.fogofwalk.showLandmarks"
         static let fogStyle       = "com.fogofwalk.fogStyle"
+        static let showLocationMarker = "com.fogofwalk.showLocationMarker"
     }
 
     /// The cutoff date for highlighting — start of today when active, nil when off.
@@ -89,5 +115,6 @@ final class GridSettings {
         }
         showLandmarks  = defaults?.bool(forKey: Keys.showLandmarks) ?? false
         fogStyle       = defaults?.string(forKey: Keys.fogStyle).flatMap(FogStyle.init(rawValue:)) ?? .original
+        showLocationMarker = defaults?.object(forKey: Keys.showLocationMarker) as? Bool ?? true
     }
 }

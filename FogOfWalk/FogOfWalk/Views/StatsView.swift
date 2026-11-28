@@ -67,19 +67,12 @@ struct StatsView: View {
     }
 
     private var todayText: String {
-        gridSettings.todayHighlight == .walkedToday
-            ? "\(store.walkedTodayCount) walked today"
-            : "\(store.todayVisitedCount) new today"
+        gridSettings.todayHighlight.countText(newToday: store.todayVisitedCount,
+                                              visitedToday: store.walkedTodayCount)
     }
 
     private var todayAccessibilityLabel: String {
-        switch gridSettings.todayHighlight {
-        case .off:
-            "\(store.todayVisitedCount) new today. Tap to highlight new areas."
-        case .newToday:
-            "Highlighting \(store.todayVisitedCount) new today. Tap to highlight every area walked today."
-        case .walkedToday:
-            "Highlighting \(store.walkedTodayCount) walked today. Tap to turn off."
-        }
+        gridSettings.todayHighlight.accessibilityLabel(newToday: store.todayVisitedCount,
+                                                       visitedToday: store.walkedTodayCount)
     }
 }

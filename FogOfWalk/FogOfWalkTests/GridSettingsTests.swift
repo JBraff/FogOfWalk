@@ -45,6 +45,35 @@ final class GridSettingsTests: XCTestCase {
         }
     }
 
+    func testTodayCountUsesTravelNeutralWording() async {
+        await MainActor.run {
+            XCTAssertEqual(TodayHighlight.off.countText(newToday: 3, visitedToday: 7), "3 new today")
+            XCTAssertEqual(TodayHighlight.newToday.countText(newToday: 3, visitedToday: 7), "3 new today")
+            XCTAssertEqual(TodayHighlight.walkedToday.countText(newToday: 3, visitedToday: 7),
+                           "7 visited today")
+            XCTAssertEqual(TodayHighlight.newToday.accessibilityLabel(newToday: 3, visitedToday: 7),
+                           "Highlighting 3 new today. Tap to highlight every area visited today.")
+            XCTAssertEqual(TodayHighlight.walkedToday.accessibilityLabel(newToday: 3, visitedToday: 7),
+                           "Highlighting 7 visited today. Tap to turn off.")
+            for mode in [TodayHighlight.off, .newToday, .walkedToday] {
+                let label = mode.accessibilityLabel(newToday: 3, visitedToday: 7)
+                XCTAssertFalse(label.lowercased().contains("walk"), label)
+            }
+        }
+    }
+
+    func testLocationMarkerDefaultsToShownAndPersists() async {
+        await MainActor.run {
+            let defaults = makeDefaults()
+            XCTAssertTrue(GridSettings(defaults: defaults).showLocationMarker)
+            let settings = GridSettings(defaults: defaults)
+            settings.showLocationMarker = false
+            XCTAssertFalse(GridSettings(defaults: defaults).showLocationMarker)
+            settings.showLocationMarker = true
+            XCTAssertTrue(GridSettings(defaults: defaults).showLocationMarker)
+        }
+    }
+
     func testFogStyleDefaultsToOriginalAndPersists() async {
         await MainActor.run {
             let defaults = makeDefaults()
