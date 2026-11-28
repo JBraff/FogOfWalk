@@ -62,6 +62,18 @@ final class GridSettingsTests: XCTestCase {
         }
     }
 
+    func testLocationMarkerDefaultsToShownAndPersists() async {
+        await MainActor.run {
+            let defaults = makeDefaults()
+            XCTAssertTrue(GridSettings(defaults: defaults).showLocationMarker)
+            let settings = GridSettings(defaults: defaults)
+            settings.showLocationMarker = false
+            XCTAssertFalse(GridSettings(defaults: defaults).showLocationMarker)
+            settings.showLocationMarker = true
+            XCTAssertTrue(GridSettings(defaults: defaults).showLocationMarker)
+        }
+    }
+
     func testFogStyleDefaultsToOriginalAndPersists() async {
         await MainActor.run {
             let defaults = makeDefaults()

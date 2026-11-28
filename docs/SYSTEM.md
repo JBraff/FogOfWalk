@@ -118,7 +118,9 @@ recording synchronously before any scene, including a background relaunch.
 
 Turning the phone changes the direction pointer around MapKit's native blue dot,
 without rotating the map. The recenter button always requests location-follow mode;
-repeated taps cannot enter heading-follow mode. Manual rotation remains available,
+repeated taps cannot enter heading-follow mode. From farther out than a neighborhood
+(about 1.5 km across) it zooms in to that scale first; closer zooms are kept. An eye button
+beside it hides or shows the blue dot and its pointer without affecting recording or recenter. Manual rotation remains available,
 and the adaptive compass returns the map to north-up. The recenter arrow is outlined
 when not following and filled when following, with the same state exposed to VoiceOver.
 The map observes scene geometry to update heading orientation even for a direct

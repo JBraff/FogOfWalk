@@ -66,6 +66,94 @@ final class MapLocationControlTests: XCTestCase {
         }
     }
 
+    func testRecenterZoomsInOnlyFromFartherThanANeighborhood() async {
+        await MainActor.run {
+            let user = CLLocationCoordinate2D(latitude: 40.7, longitude: -74)
+            let continent = MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: 45, longitude: -100),
+                                               span: MKCoordinateSpan(latitudeDelta: 40, longitudeDelta: 60))
+            let region = MapContainerView.recenterRegion(from: continent, user: user)
+            XCTAssertEqual(region?.center.latitude ?? 0, user.latitude, accuracy: 1e-9)
+            XCTAssertEqual(region?.center.longitude ?? 0, user.longitude, accuracy: 1e-9)
+            XCTAssertEqual((region?.span.latitudeDelta ?? 0) * 111_000,
+                           MapContainerView.neighborhoodMeters, accuracy: 50)
+
+            // Street level and a tall phone-shaped neighborhood view both keep their zoom.
+            for (lat, lon) in [(0.004, 0.003), (0.03, 0.017)] {
+                let near = MKCoordinateRegion(center: user,
+                                              span: MKCoordinateSpan(latitudeDelta: lat, longitudeDelta: lon))
+                XCTAssertNil(MapContainerView.recenterRegion(from: near, user: user))
+            }
+        }
+    }
+
+    func testRecenterFromFarOutZoomsThenFollows() async {
+        await MainActor.run {
+            let coordinator = makeLandmarkCoordinator()
+            let map = RecenterMapView()
+            map.showsUserLocation = true
+            map.delegate = coordinator
+            map.stubRegion = MKCoordinateRegion(
+                center: CLLocationCoordinate2D(latitude: 45, longitude: -100),
+                span: MKCoordinateSpan(latitudeDelta: 40, longitudeDelta: 60))
+            let button = MapContainerView.makeTrackingButton(for: map, coordinator: coordinator)
+
+            button.sendActions(for: .touchUpInside)
+            XCTAssertEqual(map.stubRegion.center.latitude, 40.7, accuracy: 1e-9)
+            XCTAssertEqual(map.userTrackingMode, .none, "Follow waits for the zoom to finish")
+
+            coordinator.mapView(map, regionDidChangeAnimated: true)
+            XCTAssertEqual(map.userTrackingMode, .follow)
+            XCTAssertFalse(coordinator.followsAfterRecenterZoom)
+
+            // Already close: a later tap only follows, keeping the zoom.
+            map.setUserTrackingMode(.none, animated: false)
+            let close = map.stubRegion
+            button.sendActions(for: .touchUpInside)
+            XCTAssertEqual(map.userTrackingMode, .follow)
+            XCTAssertEqual(map.stubRegion.span.latitudeDelta, close.span.latitudeDelta)
+            map.delegate = nil
+        }
+    }
+
+    func testMarkerButtonTogglesTheSavedSettingAndHidesOnlyTheMarker() async {
+        await MainActor.run {
+            let coordinator = makeLandmarkCoordinator()
+            let settings = coordinator.gridSettings
+            let button = MapContainerView.makeMarkerButton(settings: settings)
+            XCTAssertEqual(button.accessibilityLabel, "Hide my location marker")
+
+            button.sendActions(for: .touchUpInside)
+            XCTAssertFalse(settings.showLocationMarker)
+            MapContainerView.updateMarkerButton(button, shows: settings.showLocationMarker)
+            XCTAssertEqual(button.accessibilityLabel, "Show my location marker")
+            XCTAssertEqual(button.image(for: .normal), UIImage(systemName: "eye.slash"))
+
+            // The dot is dequeued hidden, while MapKit keeps the user location for recenter.
+            let map = MKMapView()
+            map.showsUserLocation = true
+            let view = coordinator.mapView(map, viewFor: map.userLocation)
+            XCTAssertEqual(view?.isHidden, true)
+            XCTAssertTrue(map.showsUserLocation)
+            settings.showLocationMarker = true
+            XCTAssertEqual(coordinator.mapView(map, viewFor: map.userLocation)?.isHidden, false)
+        }
+    }
+
+    func testDisabledMapLocationHidesBothLocationButtons() async {
+        await MainActor.run {
+            let mapView = MKMapView()
+            let tracking = MapContainerView.makeTrackingButton(for: mapView)
+            let marker = MapContainerView.makeMarkerButton(settings: GridSettings(defaults: nil))
+            MapContainerView.applyLocationDisplay(to: mapView, trackingButton: tracking,
+                                                  markerButton: marker, enabled: false)
+            XCTAssertTrue(tracking.isHidden)
+            XCTAssertTrue(marker.isHidden)
+            MapContainerView.applyLocationDisplay(to: mapView, trackingButton: tracking,
+                                                  markerButton: marker, enabled: true)
+            XCTAssertFalse(marker.isHidden)
+        }
+    }
+
     func testRecenterDoesNothingWhenMapLocationIsDisabled() async {
         await MainActor.run {
             let mapView = TrackingModeRecordingMapView()
@@ -190,4 +278,31 @@ private final class FollowStateMapView: MKMapView {
         self.mode = mode
         delegate?.mapView?(self, didChange: mode, animated: animated)
     }
+}
+
+/// A map with a known user fix and region, so recenter's zoom can be checked without GPS.
+/// Tracking mode is modelled like `FollowStateMapView`.
+private final class RecenterMapView: MKMapView {
+    var stubRegion = MKCoordinateRegion()
+    private var mode: MKUserTrackingMode = .none
+    private let stubUser = StubUserLocation()
+
+    override var userLocation: MKUserLocation { stubUser }
+    override var region: MKCoordinateRegion {
+        get { stubRegion }
+        set { stubRegion = newValue }
+    }
+    override func setRegion(_ region: MKCoordinateRegion, animated: Bool) { stubRegion = region }
+    override var userTrackingMode: MKUserTrackingMode {
+        get { mode }
+        set { setUserTrackingMode(newValue, animated: false) }
+    }
+    override func setUserTrackingMode(_ mode: MKUserTrackingMode, animated: Bool) {
+        self.mode = mode
+        delegate?.mapView?(self, didChange: mode, animated: animated)
+    }
+}
+
+private final class StubUserLocation: MKUserLocation {
+    override var location: CLLocation? { CLLocation(latitude: 40.7, longitude: -74) }
 }

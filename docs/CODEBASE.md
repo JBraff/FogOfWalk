@@ -28,7 +28,7 @@ FogOfWalk/
       Landmark+CoreData.swift        # identifier (Wikidata QID), name, category, lat/lon, radius, dates
       WikidataLandmark.swift         # Value type read from landmarks.sqlite
       CellSnapshot.swift             # Immutable row-bucketed cell sets, read by the renderer off-main
-      GridSettings.swift             # todayHighlight (off/new/walked), showLandmarks, fogStyle (UserDefaults-backed)
+      GridSettings.swift             # todayHighlight (off/new/visited), showLandmarks, fogStyle, showLocationMarker (UserDefaults-backed)
       LocalityGeocoder.swift         # Reverse-geocodes cells → locality/state/country (CLGeocoder)
       DiscoveryStatsModel.swift      # Stats sheet model: counts, streaks, locality/state/country lists
       USState.swift                  # 50-state normalization for the States list
@@ -43,7 +43,7 @@ FogOfWalk/
       LandmarkSearchService.swift    # Rate-limited landmark ingest as the map region changes
     Views/
       MapContainerView.swift         # UIViewRepresentable: MKMapView + FogOverlay + native landmark annotations +
-                                     # top-right recenter and compass buttons; Coordinator
+                                     # top-right marker toggle, recenter and compass buttons; Coordinator
       HeadingMapView.swift           # Foreground compass updates only the blue dot's direction pointer
       FogOverlay.swift               # FogOverlay (MKOverlay), FogRenderer (pure CG, Original), FogAppearance,
                                      # FogOverlayRenderer
@@ -141,7 +141,7 @@ Six `@MainActor @Observable` objects are created in `AppServices.init` during
 | Type | Role |
 |------|------|
 | `ExplorationStore` | Source of truth for visited cells, today/total counts, highlight cache; wraps Core Data |
-| `GridSettings` | `todayHighlight` (cells new today, visited today, or off), `showLandmarks` (pin display) and `fogStyle` (Original, Trail or Spotlight; Original is the default) |
+| `GridSettings` | `todayHighlight` (cells new today, visited today, or off), `showLandmarks` (pin display) and `fogStyle` (Original, Trail or Spotlight; Original is the default), `showLocationMarker` (blue dot display; on by default) |
 | `LocationService` | Permission, tracking, Study source/OFF control; exposes `onLocationUpdate` |
 | `LocalityGeocoder` | Background reverse-geocoding queue for new and untagged cells |
 | `LandmarkStore` | Landmark rows and discovery state; owns the Wikidata migration |
@@ -242,7 +242,11 @@ keeps no location request of its own while the app is away. Recording is unaffec
 Recording happens outside the map, so `ContentView` passes `visitedCellCount` and
 `highlightGeneration` (and `LandmarkMapView` passes `fogStyle`) as inputs to guarantee SwiftUI
 re-runs `updateUIView`. Keep those inputs if you restructure the view. The recenter button requests only `.follow`, including repeated taps, so turning the phone
-never rotates the map. `HeadingMapView` uses a separate heading-only `CLLocationManager`
+never rotates the map. From farther out than `neighborhoodMeters` (1.5 km across the narrower
+side) it first zooms to that width around the user and enters follow when the zoom ends
+(`followsAfterRecenterZoom`); closer zooms are kept. The eye button to its left toggles
+`showLocationMarker`, which hides the user-location annotation view only: MapKit's user
+location, follow and recording keep running. Study's location-display switch hides both buttons. `HeadingMapView` uses a separate heading-only `CLLocationManager`
 to rotate a pointer around MapKit's native blue dot. It starts only with location permission,
 heading hardware, a visible window, an active scene and `usesMapLocation` enabled; backgrounding,
 removing the map or Study OFF/live-source selection stops it and clears the pointer. It never

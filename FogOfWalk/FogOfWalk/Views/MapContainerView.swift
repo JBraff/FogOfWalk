@@ -25,6 +25,11 @@ struct MapContainerView: UIViewRepresentable {
     var showsLandmarks: Bool = false
     /// Mirrors `gridSettings.fogStyle` so a style change re-runs `updateUIView`.
     var fogStyle: FogStyle = .original
+    /// Mirrors `gridSettings.showLocationMarker` so the toggle re-runs `updateUIView`.
+    var showsLocationMarker: Bool = true
+
+    /// Recenter zooms in to about this width when the map is zoomed out further.
+    static let neighborhoodMeters: CLLocationDistance = 1_500
 
     func makeCoordinator() -> Coordinator {
         Coordinator(store: store, gridSettings: gridSettings,
@@ -44,17 +49,21 @@ struct MapContainerView: UIViewRepresentable {
 
         // Recenter without entering heading-up tracking. The compass appears only
         // after the user manually rotates the map.
-        let trackingButton = Self.makeTrackingButton(for: mapView)
+        let trackingButton = Self.makeTrackingButton(for: mapView, coordinator: context.coordinator)
         context.coordinator.trackingButton = trackingButton
+        let markerButton   = Self.makeMarkerButton(settings: gridSettings)
+        context.coordinator.markerButton = markerButton
         let compassButton  = MKCompassButton(mapView: mapView)
         compassButton.compassVisibility = .adaptive
         compassButton.translatesAutoresizingMaskIntoConstraints = false
 
         Self.applyLocationDisplay(to: mapView, trackingButton: trackingButton,
+                                  markerButton: markerButton,
                                   enabled: locationService.usesMapLocation)
-        locationService.installStudyMapControl { [weak mapView, weak trackingButton] enabled in
+        locationService.installStudyMapControl { [weak mapView, weak trackingButton, weak markerButton] enabled in
             guard let mapView else { return }
-            Self.applyLocationDisplay(to: mapView, trackingButton: trackingButton, enabled: enabled)
+            Self.applyLocationDisplay(to: mapView, trackingButton: trackingButton,
+                                      markerButton: markerButton, enabled: enabled)
         }
 
         // Fog is rendered by MapKit as an MKOverlay — no UIView sibling needed.
@@ -70,6 +79,7 @@ struct MapContainerView: UIViewRepresentable {
 
         // Controls remain above the map and its annotations.
         container.addSubview(trackingButton)
+        container.addSubview(markerButton)
         container.addSubview(compassButton)
         let guide = container.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
@@ -77,6 +87,10 @@ struct MapContainerView: UIViewRepresentable {
             trackingButton.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -12),
             trackingButton.widthAnchor.constraint(equalToConstant: 44),
             trackingButton.heightAnchor.constraint(equalToConstant: 44),
+            markerButton.centerYAnchor.constraint(equalTo: trackingButton.centerYAnchor),
+            markerButton.trailingAnchor.constraint(equalTo: trackingButton.leadingAnchor, constant: -8),
+            markerButton.widthAnchor.constraint(equalToConstant: 44),
+            markerButton.heightAnchor.constraint(equalToConstant: 44),
             compassButton.topAnchor.constraint(equalTo: trackingButton.bottomAnchor, constant: 8),
             compassButton.centerXAnchor.constraint(equalTo: trackingButton.centerXAnchor),
         ])
@@ -84,18 +98,41 @@ struct MapContainerView: UIViewRepresentable {
         return container
     }
 
-    static func makeTrackingButton(for mapView: MKMapView) -> UIButton {
+    static func makeTrackingButton(for mapView: MKMapView, coordinator: Coordinator? = nil) -> UIButton {
         let button = UIButton(type: .system)
         updateTrackingButton(button, mode: mapView.userTrackingMode)
         button.accessibilityLabel = "Recenter on my location"
-        button.addAction(UIAction { [weak mapView] _ in
-            guard let mapView, mapView.showsUserLocation else { return }
-            mapView.setUserTrackingMode(.follow, animated: true)
+        button.addAction(UIAction { [weak mapView, weak coordinator] _ in
+            guard let mapView else { return }
+            recenter(mapView, coordinator: coordinator)
         }, for: .touchUpInside)
-        button.backgroundColor    = .systemBackground.withAlphaComponent(0.9)
-        button.layer.cornerRadius = 8
-        button.translatesAutoresizingMaskIntoConstraints = false
+        styleControl(button)
         return button
+    }
+
+    /// Centers on the user and follows. From farther out than a neighborhood it first
+    /// zooms in, then follows once that animation ends; closer zooms are kept.
+    static func recenter(_ mapView: MKMapView, coordinator: Coordinator?) {
+        guard mapView.showsUserLocation else { return }
+        if let coordinator, let user = mapView.userLocation.location?.coordinate,
+           let region = recenterRegion(from: mapView.region, user: user) {
+            coordinator.followsAfterRecenterZoom = true
+            mapView.setRegion(region, animated: true)
+        } else {
+            mapView.setUserTrackingMode(.follow, animated: true)
+        }
+    }
+
+    /// The neighborhood-scale region to zoom to, or nil when the map already shows a
+    /// neighborhood or less across its narrower side.
+    static func recenterRegion(from current: MKCoordinateRegion,
+                               user: CLLocationCoordinate2D) -> MKCoordinateRegion? {
+        let height = current.span.latitudeDelta * 111_000
+        let width  = current.span.longitudeDelta * 111_320 * cos(current.center.latitude * .pi / 180)
+        // The margin keeps a repeat tap from re-zooming after MapKit fits the region.
+        guard min(width, height) > neighborhoodMeters * 1.1 else { return nil }
+        return MKCoordinateRegion(center: user, latitudinalMeters: neighborhoodMeters,
+                                  longitudinalMeters: neighborhoodMeters)
     }
 
     static func updateTrackingButton(_ button: UIButton, mode: MKUserTrackingMode) {
@@ -104,10 +141,38 @@ struct MapContainerView: UIViewRepresentable {
         button.accessibilityValue = follows ? "Following location" : "Not following location"
     }
 
-    /// Shows or hides the blue dot and its tracking button together. Study's automatic
-    /// pause/resume and tracking-OFF modes turn MapKit's user location off, so the button
-    /// would have nothing to follow.
-    static func applyLocationDisplay(to mapView: MKMapView, trackingButton: UIView?, enabled: Bool) {
+    static func makeMarkerButton(settings: GridSettings) -> UIButton {
+        let button = UIButton(type: .system)
+        updateMarkerButton(button, shows: settings.showLocationMarker)
+        button.addAction(UIAction { [weak settings] _ in
+            settings?.showLocationMarker.toggle()
+        }, for: .touchUpInside)
+        styleControl(button)
+        return button
+    }
+
+    static func updateMarkerButton(_ button: UIButton, shows: Bool) {
+        button.setImage(UIImage(systemName: shows ? "eye" : "eye.slash"), for: .normal)
+        button.accessibilityLabel = shows ? "Hide my location marker" : "Show my location marker"
+    }
+
+    /// Hides the blue dot, its accuracy ring and direction pointer without turning MapKit's
+    /// user location off, so follow and recenter keep working.
+    static func applyLocationMarker(_ shows: Bool, on mapView: MKMapView) {
+        mapView.view(for: mapView.userLocation)?.isHidden = !shows
+    }
+
+    private static func styleControl(_ button: UIButton) {
+        button.backgroundColor    = .systemBackground.withAlphaComponent(0.9)
+        button.layer.cornerRadius = 8
+        button.translatesAutoresizingMaskIntoConstraints = false
+    }
+
+    /// Shows or hides the blue dot and its location buttons together. Study's automatic
+    /// pause/resume and tracking-OFF modes turn MapKit's user location off, so the buttons
+    /// would have nothing to act on.
+    static func applyLocationDisplay(to mapView: MKMapView, trackingButton: UIView?,
+                                     markerButton: UIView? = nil, enabled: Bool) {
         if enabled {
             let wasDisabled = !mapView.showsUserLocation
             mapView.showsUserLocation = true
@@ -118,6 +183,7 @@ struct MapContainerView: UIViewRepresentable {
         }
         (mapView as? HeadingMapView)?.locationDisplayEnabled = enabled
         trackingButton?.isHidden = !enabled
+        markerButton?.isHidden = !enabled
         if let button = trackingButton as? UIButton {
             updateTrackingButton(button, mode: mapView.userTrackingMode)
         }
@@ -162,6 +228,11 @@ struct MapContainerView: UIViewRepresentable {
 
         context.coordinator.onLandmarkTapped = onLandmarkTapped
 
+        Self.applyLocationMarker(showsLocationMarker, on: mapView)
+        if let markerButton = context.coordinator.markerButton {
+            Self.updateMarkerButton(markerButton, shows: showsLocationMarker)
+        }
+
         // Recording is wired once in FogOfWalkApp.init; the map only reflects the store.
         // `visitedCellCount`/`highlightGeneration` inputs make SwiftUI re-run this method
         // when a new cell or highlight rebuild lands.
@@ -196,6 +267,11 @@ struct MapContainerView: UIViewRepresentable {
         var searchService: LandmarkSearchService
 
         weak var trackingButton: UIButton?
+        weak var markerButton: UIButton?
+
+        /// Set while recenter's zoom-in animates; follow starts when it ends, so entering
+        /// follow mode does not cut the zoom short.
+        var followsAfterRecenterZoom = false
 
         // Fog is now an MKOverlay; MapKit holds the strong references.
         weak var fogOverlay:          FogOverlay?
@@ -410,6 +486,7 @@ struct MapContainerView: UIViewRepresentable {
                             as? HeadingUserLocationView)
                     ?? HeadingUserLocationView(annotation: annotation, reuseIdentifier: identifier)
                 view.annotation = annotation
+                view.isHidden = !gridSettings.showLocationMarker
                 view.applyStackingPriority()
                 view.setHeading((mapView as? HeadingMapView)?.headingController.heading,
                                 mapHeading: mapView.camera.heading)
@@ -448,6 +525,10 @@ struct MapContainerView: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
+            if followsAfterRecenterZoom {
+                followsAfterRecenterZoom = false
+                if mapView.showsUserLocation { mapView.setUserTrackingMode(.follow, animated: true) }
+            }
             let region = mapView.region
 
             refreshLandmarks(in: region, mapView: mapView)
@@ -477,6 +558,6 @@ struct LandmarkMapView: View {
         MapContainerView(onLandmarkTapped: onLandmarkTapped, navigateTo: navigateTo,
             highlightGeneration: highlightGeneration, visitedCellCount: visitedCellCount,
             landmarkGeneration: landmarks.renderGeneration, showsLandmarks: settings.showLandmarks,
-            fogStyle: settings.fogStyle)
+            fogStyle: settings.fogStyle, showsLocationMarker: settings.showLocationMarker)
     }
 }
