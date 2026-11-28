@@ -51,7 +51,7 @@ FogOfWalk/
       LandmarkAnnotationView.swift   # Lightweight annotations + reusable fixed-size discovered pins / inert "?" hints
       LandmarkInteractionFixture.swift # Debug-only in-memory map for XCUITest gestures
       LandmarkDetailView.swift       # Sheet for a tapped discovered pin
-      StatsView.swift                # Bottom HUD: "N new/walked today" (cycles highlight), landmark count, Paused, buttons
+      StatsView.swift                # Bottom HUD: "N new/visited today" (cycles highlight), landmark count, Paused, buttons
       DiscoveryStatsView.swift       # Stats sheet (Swift Charts)
       SettingsView.swift             # Fog style picker; backup export/import; Study-only "Location Study" section
       LocationPermissionBanner.swift # Banner for denied location or While Using → Always upgrade
@@ -141,7 +141,7 @@ Six `@MainActor @Observable` objects are created in `AppServices.init` during
 | Type | Role |
 |------|------|
 | `ExplorationStore` | Source of truth for visited cells, today/total counts, highlight cache; wraps Core Data |
-| `GridSettings` | `todayHighlight` (cells new today, walked today, or off), `showLandmarks` (pin display) and `fogStyle` (Original, Trail or Spotlight; Original is the default) |
+| `GridSettings` | `todayHighlight` (cells new today, visited today, or off), `showLandmarks` (pin display) and `fogStyle` (Original, Trail or Spotlight; Original is the default) |
 | `LocationService` | Permission, tracking, Study source/OFF control; exposes `onLocationUpdate` |
 | `LocalityGeocoder` | Background reverse-geocoding queue for new and untagged cells |
 | `LandmarkStore` | Landmark rows and discovery state; owns the Wikidata migration |

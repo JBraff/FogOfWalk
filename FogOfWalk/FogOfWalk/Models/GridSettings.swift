@@ -6,7 +6,8 @@ enum TodayHighlight: String {
     case off
     /// Cells first visited today.
     case newToday
-    /// Every cell walked today, including cells first visited on an earlier day.
+    /// Every cell visited today, including cells first visited on an earlier day. The case
+    /// keeps its original name because its raw value is persisted.
     case walkedToday
 
     var next: TodayHighlight {
@@ -19,6 +20,22 @@ enum TodayHighlight: String {
 
     var basis: HighlightBasis {
         self == .walkedToday ? .lastVisited : .firstVisited
+    }
+
+    /// The map's today count. Wording is travel-neutral: visits count by any means of travel.
+    func countText(newToday: Int, visitedToday: Int) -> String {
+        self == .walkedToday ? "\(visitedToday) visited today" : "\(newToday) new today"
+    }
+
+    func accessibilityLabel(newToday: Int, visitedToday: Int) -> String {
+        switch self {
+        case .off:
+            "\(newToday) new today. Tap to highlight new areas."
+        case .newToday:
+            "Highlighting \(newToday) new today. Tap to highlight every area visited today."
+        case .walkedToday:
+            "Highlighting \(visitedToday) visited today. Tap to turn off."
+        }
     }
 }
 
