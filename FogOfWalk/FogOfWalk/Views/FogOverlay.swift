@@ -223,12 +223,7 @@ class FogOverlayRenderer: MKOverlayRenderer {
             : look.style == .original ? Double(minPoints) / Double(zoomScale)
             : Self.softReach(around: mapRect, zoomScale: zoomScale, minPoints: minPoints)
         let queryRect = reach > 0 ? mapRect.insetBy(dx: -reach, dy: -reach).intersection(.world) : mapRect
-        let region  = MKCoordinateRegion(queryRect)
-        let margin  = kCellSizeMeters / GridMath.metersPerDegree
-        let halfLat = region.span.latitudeDelta  / 2.0
-        let halfLon = region.span.longitudeDelta / 2.0
-        let latRange = (region.center.latitude  - halfLat - margin)...(region.center.latitude  + halfLat + margin)
-        let lonRange = (region.center.longitude - halfLon - margin)...(region.center.longitude + halfLon + margin)
+        let (latRange, lonRange) = Self.cellQueryRanges(for: queryRect)
         let cells   = snap.visitedCells(inLatRange: latRange, lonRange: lonRange)
         let recent  = snap.recentCells(inLatRange: latRange, lonRange: lonRange)
 
@@ -264,6 +259,19 @@ class FogOverlayRenderer: MKOverlayRenderer {
                 in: context
             )
         }
+    }
+
+    /// The latitude and longitude ranges covering `mapRect`, padded by one cell. Read from
+    /// the rectangle's corners: on the Mercator map a rectangle's centre point is not halfway
+    /// between its top and bottom latitudes, so centre ± half the span misses a band along
+    /// the southern edge of a large zoomed-out tile in the northern hemisphere.
+    static func cellQueryRanges(for mapRect: MKMapRect)
+        -> (lat: ClosedRange<Double>, lon: ClosedRange<Double>) {
+        let northWest = MKMapPoint(x: mapRect.minX, y: mapRect.minY).coordinate
+        let southEast = MKMapPoint(x: mapRect.maxX, y: mapRect.maxY).coordinate
+        let margin = kCellSizeMeters / GridMath.metersPerDegree
+        return ((southEast.latitude - margin)...(northWest.latitude + margin),
+                (northWest.longitude - margin)...(southEast.longitude + margin))
     }
 
     /// How far, in map points, a soft-style cell drawn in `mapRect` can reach from its centre.

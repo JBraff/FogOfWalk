@@ -210,6 +210,12 @@ project larger than the floor, so it only shows at city-wide zoom and beyond. Be
 floor reaches past the cell, `draw` reads cells that far outside the tile in every style, and
 `fogDirtyRect` pads a changed cell by it.
 
+`draw` picks a tile's cells with `FogOverlayRenderer.cellQueryRanges(for:)`, which reads the
+latitude and longitude ranges from the tile's corners. Don't build them from
+`MKCoordinateRegion(mapRect)` as centre ± half the span: on the Mercator map a large tile's
+centre lies north of its latitude midpoint, so that skips a band along the tile's southern
+edge and whole cities vanish at one zoom level (`testZoomedOutTileReadsCellsNearItsSouthernEdge`).
+
 **Trail** and **Spotlight** are drawn by `SoftFogRenderer`:
 1. Fill the tile with a slate fog (lighter in light mode, darker in dark mode) and a faint
    cloud texture tiled on a grid anchored to the map, so it lines up across tiles.

@@ -372,4 +372,42 @@ final class FogOverlayRendererTests: XCTestCase {
         XCTAssertGreaterThan(alphaJustPastSeam(boost: false), 200, "A 3 pt hole stops before the seam")
         XCTAssertLessThan(alphaJustPastSeam(boost: true), 40, "An 8 pt hole clears past the seam")
     }
+
+    // MARK: - Tile query
+
+    /// On the Mercator map a large tile's centre point lies north of the midpoint of its
+    /// latitudes. Ranges built from centre ± half the span skipped the tile's southern
+    /// band, so at one zoom level all of Chicago vanished (MapKit drew 512 pt tiles one
+    /// eighth of the world wide, from 40.98° to 66.51° north).
+    func testZoomedOutTileReadsCellsNearItsSouthernEdge() {
+        let side = MKMapRect.world.width / 8
+        let chicago = CLLocationCoordinate2D(latitude: 41.86, longitude: -87.65)
+        let point = MKMapPoint(chicago)
+        let tile = MKMapRect(x: floor(point.x / side) * side, y: floor(point.y / side) * side,
+                             width: side, height: side)
+        let ranges = FogOverlayRenderer.cellQueryRanges(for: tile)
+        XCTAssertTrue(ranges.lat.contains(chicago.latitude), "\(ranges.lat)")
+        XCTAssertTrue(ranges.lon.contains(chicago.longitude), "\(ranges.lon)")
+        XCTAssertLessThan(ranges.lat.lowerBound, MKMapPoint(x: tile.minX, y: tile.maxY).coordinate.latitude)
+        XCTAssertGreaterThan(ranges.lat.upperBound, MKMapPoint(x: tile.minX, y: tile.minY).coordinate.latitude)
+
+        // Drawn through `draw`, as MapKit does, the cell clears the fog where it lies.
+        let zoomScale = MKZoomScale(512 / side)
+        let cell = GridMath.cellID(for: chicago)
+        for style in FogStyle.allCases {
+            let renderer = FogOverlayRenderer(overlay: FogOverlay(), snapshot: CellSnapshot(cells: [cell]),
+                                              appearance: FogAppearance(style: style))
+            let ctx = CGContext(data: nil, width: 512, height: 512, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            ctx.translateBy(x: 0, y: 512)
+            ctx.scaleBy(x: zoomScale, y: -zoomScale)
+            ctx.translateBy(x: -tile.minX, y: -tile.minY)
+            renderer.draw(tile, zoomScale: zoomScale, in: ctx)
+            // Near the bottom of the image, measured from the top as the helper reads it.
+            let at = CGPoint(x: (point.x - tile.minX) * Double(zoomScale),
+                             y: (point.y - tile.minY) * Double(zoomScale))
+            XCTAssertLessThan(pixelColor(at: at, in: ctx.makeImage()!).a, 100, "\(style) at \(at)")
+        }
+    }
 }
