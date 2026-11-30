@@ -335,4 +335,41 @@ final class FogOverlayRendererTests: XCTestCase {
             XCTAssertEqual(b.a, w.a, "Alpha should match at \(pt) with empty recent cells")
         }
     }
+
+    // MARK: - Boost visited areas
+
+    /// Drawn through `FogOverlayRenderer.draw`, as MapKit does, at continent zoom: a cell
+    /// 4 pt west of a tile seam. With boost its 8 pt hole must clear the neighbouring tile
+    /// too, which needs both the boosted minimum and the read margin past the tile.
+    func testBoostedHoleCrossesATileSeamInDraw() {
+        let zoomScale: MKZoomScale = 1e-4   // a 50 m cell is about 0.05 pt
+        let tileSide = 256 / Double(zoomScale)
+        let cell = cellForTestCenter()
+        let centre = MKMapPoint(GridMath.center(for: cell))
+        let seamX = centre.x + 4 / Double(zoomScale)
+        let tiles = [MKMapRect(x: seamX - tileSide, y: centre.y - tileSide / 2, width: tileSide, height: tileSide),
+                     MKMapRect(x: seamX, y: centre.y - tileSide / 2, width: tileSide, height: tileSide)]
+
+        func alphaJustPastSeam(boost: Bool) -> UInt8 {
+            let renderer = FogOverlayRenderer(overlay: FogOverlay(), snapshot: CellSnapshot(cells: [cell]),
+                                              appearance: FogAppearance(style: .original, boostVisited: boost))
+            let ctx = CGContext(data: nil, width: 512, height: 256, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            ctx.translateBy(x: 0, y: 256)
+            ctx.scaleBy(x: zoomScale, y: -zoomScale)
+            ctx.translateBy(x: -tiles[0].minX, y: -tiles[0].minY)
+            // Each tile is drawn on its own, clipped to itself, as MapKit does.
+            for tile in tiles {
+                ctx.saveGState()
+                ctx.clip(to: renderer.rect(for: tile))
+                renderer.draw(tile, zoomScale: zoomScale, in: ctx)
+                ctx.restoreGState()
+            }
+            return pixelColor(at: CGPoint(x: 257, y: 128), in: ctx.makeImage()!).a
+        }
+
+        XCTAssertGreaterThan(alphaJustPastSeam(boost: false), 200, "A 3 pt hole stops before the seam")
+        XCTAssertLessThan(alphaJustPastSeam(boost: true), 40, "An 8 pt hole clears past the seam")
+    }
 }

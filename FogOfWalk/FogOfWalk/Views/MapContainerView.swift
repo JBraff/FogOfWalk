@@ -27,6 +27,8 @@ struct MapContainerView: UIViewRepresentable {
     var fogStyle: FogStyle = .original
     /// Mirrors `gridSettings.showLocationMarker` so the toggle re-runs `updateUIView`.
     var showsLocationMarker: Bool = true
+    /// Mirrors `gridSettings.boostVisitedAreas` so the toggle re-runs `updateUIView`.
+    var boostsVisitedAreas: Bool = false
 
     /// Recenter zooms in to about this width when the map is zoomed out further.
     static let neighborhoodMeters: CLLocationDistance = 1_500
@@ -304,7 +306,8 @@ struct MapContainerView: UIViewRepresentable {
         var currentAppearance: FogAppearance {
             FogAppearance(style: gridSettings.fogStyle,
                           highlightActive: gridSettings.todayHighlight != .off,
-                          isDark: isDark)
+                          isDark: isDark,
+                          boostVisited: gridSettings.boostVisitedAreas)
         }
 
         /// The tracking mode to restore after a background pause of MapKit's user location;
@@ -351,7 +354,8 @@ struct MapContainerView: UIViewRepresentable {
                 ? Self.fogDirtyRect(changedCells: Self.changedCells(
                                         visited: (lastVisitedCells, visited),
                                         recent: (lastRecentCells, recent)),
-                                    zoomScale: zoomScale)
+                                    zoomScale: zoomScale,
+                                    minPoints: appearance.minCellScreenPoints)
                 : nil
             fogRenderer?.snapshot   = CellSnapshot(cells: visited, recentCells: recent)
             fogRenderer?.appearance = appearance
@@ -383,7 +387,8 @@ struct MapContainerView: UIViewRepresentable {
 
         /// The map area to redraw for `changedCells`: their squares, padded by the farthest
         /// any style draws past a cell at the current zoom. Nil means redraw everything.
-        static func fogDirtyRect(changedCells: [CellID]?, zoomScale: MKZoomScale?) -> MKMapRect? {
+        static func fogDirtyRect(changedCells: [CellID]?, zoomScale: MKZoomScale?,
+                                 minPoints: CGFloat) -> MKMapRect? {
             guard let changedCells, let zoomScale, zoomScale > 0 else { return nil }
             var rect = MKMapRect.null
             for cell in changedCells {
@@ -393,7 +398,8 @@ struct MapContainerView: UIViewRepresentable {
                                        width: abs(c.x - a.x), height: abs(c.y - a.y))
                 // A trail line runs to the neighbouring cell, so pad by at least one cell.
                 let side = max(square.width, square.height)
-                let reach = SoftFogRenderer.reachPoints(cellPoints: CGFloat(side * Double(zoomScale)))
+                let reach = SoftFogRenderer.reachPoints(cellPoints: CGFloat(side * Double(zoomScale)),
+                                                        minPoints: minPoints)
                 let pad = max(side, Double(reach) / Double(zoomScale))
                 rect = rect.union(square.insetBy(dx: -pad, dy: -pad))
             }
@@ -558,6 +564,7 @@ struct LandmarkMapView: View {
         MapContainerView(onLandmarkTapped: onLandmarkTapped, navigateTo: navigateTo,
             highlightGeneration: highlightGeneration, visitedCellCount: visitedCellCount,
             landmarkGeneration: landmarks.renderGeneration, showsLandmarks: settings.showLandmarks,
-            fogStyle: settings.fogStyle, showsLocationMarker: settings.showLocationMarker)
+            fogStyle: settings.fogStyle, showsLocationMarker: settings.showLocationMarker,
+            boostsVisitedAreas: settings.boostVisitedAreas)
     }
 }

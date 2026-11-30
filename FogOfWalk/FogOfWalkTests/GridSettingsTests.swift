@@ -74,6 +74,18 @@ final class GridSettingsTests: XCTestCase {
         }
     }
 
+    func testBoostVisitedAreasDefaultsToOffAndPersists() async {
+        await MainActor.run {
+            let defaults = makeDefaults()
+            XCTAssertFalse(GridSettings(defaults: defaults).boostVisitedAreas)
+            let settings = GridSettings(defaults: defaults)
+            settings.boostVisitedAreas = true
+            XCTAssertTrue(GridSettings(defaults: defaults).boostVisitedAreas)
+            settings.boostVisitedAreas = false
+            XCTAssertFalse(GridSettings(defaults: defaults).boostVisitedAreas)
+        }
+    }
+
     func testFogStyleDefaultsToOriginalAndPersists() async {
         await MainActor.run {
             let defaults = makeDefaults()

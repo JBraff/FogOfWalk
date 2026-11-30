@@ -25,7 +25,7 @@ final class SoftFogRendererTests: XCTestCase {
 
     func render(_ style: FogStyle, cells: [CellID], today: [CellID] = [],
                 highlightActive: Bool = true, isDark: Bool = false,
-                span: Double = 300) -> CGImage {
+                boost: Bool = false, span: Double = 300) -> CGImage {
         let renderer = SoftFogRenderer()
         let convert = converter(span: span)
         let format = UIGraphicsImageRendererFormat()
@@ -34,7 +34,7 @@ final class SoftFogRendererTests: XCTestCase {
         return UIGraphicsImageRenderer(size: viewSize, format: format).image { context in
             renderer.render(cells: cells, todayCells: today,
                             appearance: FogAppearance(style: style, highlightActive: highlightActive,
-                                                      isDark: isDark),
+                                                      isDark: isDark, boostVisited: boost),
                             drawRect: rect, coordinateConverter: convert, pointsPerUnit: 1,
                             in: context.cgContext)
         }.cgImage!
@@ -175,9 +175,57 @@ final class SoftFogRendererTests: XCTestCase {
         }
     }
 
+    /// Zoomed out to a continent, a cell projects far below a point. Boost visited areas
+    /// widens its hole from the usual 3 pt floor to 8 pt in every style.
+    func testBoostWidensZoomedOutCellsInEveryStyle() {
+        let span = 5_000_000.0
+        let c = point(center, span: span)
+        func clearedPixels(_ image: CGImage) -> Int {
+            var count = 0
+            for dx in -15...15 { for dy in -15...15
+                where pixelColor(at: CGPoint(x: c.x + CGFloat(dx), y: c.y + CGFloat(dy)), in: image).a < 100 {
+                count += 1
+            } }
+            return count
+        }
+        func images(boost: Bool) -> [(String, CGImage)] {
+            let look = FogAppearance(style: .original, boostVisited: boost)
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let original = UIGraphicsImageRenderer(size: viewSize, format: format).image { context in
+                FogRenderer().render(cells: [center], drawRect: CGRect(origin: .zero, size: viewSize),
+                                     coordinateConverter: converter(span: span),
+                                     minRadius: look.minCellScreenPoints, in: context.cgContext)
+            }.cgImage!
+            return [("original", original),
+                    ("trail", render(.trail, cells: [center], boost: boost, span: span)),
+                    ("spotlight", render(.spotlight, cells: [center], highlightActive: false,
+                                         boost: boost, span: span))]
+        }
+        XCTAssertEqual(FogAppearance().minCellScreenPoints, 3)
+        XCTAssertEqual(FogAppearance(boostVisited: true).minCellScreenPoints, 8)
+        for ((name, plain), (_, boosted)) in zip(images(boost: false), images(boost: true)) {
+            let before = clearedPixels(plain), after = clearedPixels(boosted)
+            XCTAssertGreaterThan(before, 0, "\(name): the cell should show without boost")
+            // An 8 pt disc clears 150 to 200 pixels, less for Original's faded edge. The soft styles' coarse mask already
+            // spreads a 3 pt disc to about 100, so the ratio is smaller there than for Original.
+            XCTAssertGreaterThan(after, before * 3 / 2, "\(name): \(before) → \(after) clear pixels")
+            XCTAssertGreaterThan(after, 120, "\(name): boosted hole should be about 16 pt across")
+        }
+    }
+
+    func testReachCoversTheBoostedMinimum() {
+        for cellPoints: CGFloat in [0.01, 1, 5] {
+            XCTAssertGreaterThanOrEqual(
+                SoftFogRenderer.reachPoints(cellPoints: cellPoints,
+                                            minPoints: FogOverlayRenderer.kBoostedMinCellScreenPoints),
+                FogOverlayRenderer.kBoostedMinCellScreenPoints)
+        }
+    }
+
     func testReachCoversTheBlurAtEveryZoom() {
         for cellPoints: CGFloat in [0.5, 5, 20, 60, 100, 400] {
-            let reach = SoftFogRenderer.reachPoints(cellPoints: cellPoints)
+            let reach = SoftFogRenderer.reachPoints(cellPoints: cellPoints, minPoints: 3)
             XCTAssertGreaterThanOrEqual(reach, SoftFogRenderer.blurReachPoints(cellPoints: cellPoints)
                                         + max(cellPoints * SoftFogRenderer.holeRadiusFactor, 3))
         }

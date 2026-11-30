@@ -25,8 +25,8 @@ struct SoftFogRenderer {
     /// blur and the trail casing, plus a pixel of slack. `FogOverlayRenderer` reads cells this
     /// far outside a tile, and the map redraws this far around a changed cell, so a tile
     /// edge never cuts a soft edge.
-    static func reachPoints(cellPoints: CGFloat) -> CGFloat {
-        max(max(cellPoints * holeRadiusFactor, FogOverlayRenderer.kMinCellScreenPoints)
+    static func reachPoints(cellPoints: CGFloat, minPoints: CGFloat) -> CGFloat {
+        max(max(cellPoints * holeRadiusFactor, minPoints)
             + blurReachPoints(cellPoints: cellPoints), 5) + 2 / maskPixelsPerPoint
     }
 
@@ -88,7 +88,7 @@ struct SoftFogRenderer {
         // Every cell in one tile projects to the same size, so it is measured once.
         let cellSize = Self.projectedSize(of: cells[0], convert: convert)
         let radius = max(cellSize * Self.holeRadiusFactor,
-                         FogOverlayRenderer.kMinCellScreenPoints / pointsPerUnit)
+                         appearance.minCellScreenPoints / pointsPerUnit)
         let canvas = MaskCanvas(drawRect: drawRect, pointsPerUnit: pointsPerUnit,
                                 radius: radius, cellSize: cellSize)
         let spotlight = appearance.style == .spotlight && appearance.highlightActive

@@ -90,6 +90,14 @@ final class GridSettings {
         }
     }
 
+    /// Draws visited areas larger when the map is zoomed far out, so a continent-wide view
+    /// still shows where you have been. Off by default.
+    var boostVisitedAreas: Bool {
+        didSet {
+            defaults?.set(boostVisitedAreas, forKey: Keys.boostVisitedAreas)
+        }
+    }
+
     private enum Keys {
         static let todayHighlight = "com.fogofwalk.todayHighlight"
         /// The earlier on/off setting, read once when `todayHighlight` is unset.
@@ -97,6 +105,7 @@ final class GridSettings {
         static let showLandmarks  = "com.fogofwalk.showLandmarks"
         static let fogStyle       = "com.fogofwalk.fogStyle"
         static let showLocationMarker = "com.fogofwalk.showLocationMarker"
+        static let boostVisitedAreas = "com.fogofwalk.boostVisitedAreas"
     }
 
     /// The cutoff date for highlighting — start of today when active, nil when off.
@@ -116,5 +125,6 @@ final class GridSettings {
         showLandmarks  = defaults?.bool(forKey: Keys.showLandmarks) ?? false
         fogStyle       = defaults?.string(forKey: Keys.fogStyle).flatMap(FogStyle.init(rawValue:)) ?? .original
         showLocationMarker = defaults?.object(forKey: Keys.showLocationMarker) as? Bool ?? true
+        boostVisitedAreas = defaults?.bool(forKey: Keys.boostVisitedAreas) ?? false
     }
 }

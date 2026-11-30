@@ -31,10 +31,12 @@ struct SettingsView: View {
                         }
                     }
                     .accessibilityIdentifier("fogStyle")
+                    Toggle("Boost Visited Areas", isOn: Bindable(gridSettings).boostVisitedAreas)
+                        .accessibilityIdentifier("boostVisitedAreas")
                 } header: {
                     Text("Map")
                 } footer: {
-                    Text("Trail draws a line through the squares you visited today. Spotlight leaves only today\u{2019}s squares fully clear. Tap the today count on the map to switch between new and visited squares.")
+                    Text("Trail draws a line through the squares you visited today. Spotlight leaves only today\u{2019}s squares fully clear. Tap the today count on the map to switch between new and visited squares. Boost Visited Areas draws visited squares larger when you zoom far out, so they stand out across a whole continent.")
                 }
 
                 Section {
