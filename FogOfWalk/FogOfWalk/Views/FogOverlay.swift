@@ -155,6 +155,14 @@ struct FogAppearance: Equatable {
     /// True while the today highlight is on, even before anything is walked today.
     var highlightActive = false
     var isDark = false
+    /// Boost visited areas: a larger minimum size, so cells stay easy to spot zoomed far out.
+    var boostVisited = false
+
+    /// Smallest on-screen radius, in points, of a visited cell's hole.
+    var minCellScreenPoints: CGFloat {
+        boostVisited ? FogOverlayRenderer.kBoostedMinCellScreenPoints
+                     : FogOverlayRenderer.kMinCellScreenPoints
+    }
 }
 
 // MARK: - FogOverlayRenderer
@@ -169,6 +177,9 @@ class FogOverlayRenderer: MKOverlayRenderer {
     /// Without this, a cell's raw projected radius shrinks proportionally with zoomScale
     /// and eventually becomes imperceptible when the map is zoomed far out.
     static let kMinCellScreenPoints: CGFloat = 3.0
+    /// The minimum radius while Boost visited areas is on. It only takes effect once cells
+    /// project smaller than this, so street-level views look the same.
+    static let kBoostedMinCellScreenPoints: CGFloat = 8.0
 
     // MARK: Thread-safe state
 
@@ -204,10 +215,13 @@ class FogOverlayRenderer: MKOverlayRenderer {
         let (snap, look) = lock.withLock { (_snapshot, _appearance) }
         let drawRect = rect(for: mapRect)   // CGRect in renderer space — set up by MapKit
 
-        // Soft styles reach past the cell (blur, minimum size, trail width), so they also
-        // read cells that far outside the tile; otherwise their edges would be cut at tile seams.
-        let reach = look.style == .original || zoomScale <= 0
-            ? 0 : Self.softReach(around: mapRect, zoomScale: zoomScale)
+        // Drawing reaches past the cell (minimum size, and for soft styles blur and trail
+        // width), so cells that far outside the tile are read too; otherwise their edges
+        // would be cut at tile seams.
+        let minPoints = look.minCellScreenPoints
+        let reach: Double = zoomScale <= 0 ? 0
+            : look.style == .original ? Double(minPoints) / Double(zoomScale)
+            : Self.softReach(around: mapRect, zoomScale: zoomScale, minPoints: minPoints)
         let queryRect = reach > 0 ? mapRect.insetBy(dx: -reach, dy: -reach).intersection(.world) : mapRect
         let region  = MKCoordinateRegion(queryRect)
         let margin  = kCellSizeMeters / GridMath.metersPerDegree
@@ -223,7 +237,7 @@ class FogOverlayRenderer: MKOverlayRenderer {
         // as the map zooms out. Dividing the desired on-screen minimum by zoomScale
         // converts it into this renderer's coordinate space, keeping it constant on screen.
         let minRadius: CGFloat = zoomScale > 0
-            ? Self.kMinCellScreenPoints / CGFloat(zoomScale)
+            ? minPoints / CGFloat(zoomScale)
             : 0
         let converter: (CLLocationCoordinate2D) -> CGPoint = { [weak self] coord in
             self?.point(for: MKMapPoint(coord)) ?? .zero
@@ -253,10 +267,12 @@ class FogOverlayRenderer: MKOverlayRenderer {
     }
 
     /// How far, in map points, a soft-style cell drawn in `mapRect` can reach from its centre.
-    static func softReach(around mapRect: MKMapRect, zoomScale: MKZoomScale) -> Double {
+    static func softReach(around mapRect: MKMapRect, zoomScale: MKZoomScale,
+                          minPoints: CGFloat) -> Double {
         let cellPoints = cellMapSize(at: MKMapPoint(x: mapRect.midX, y: mapRect.midY).coordinate)
             * Double(zoomScale)
-        return Double(SoftFogRenderer.reachPoints(cellPoints: CGFloat(cellPoints))) / Double(zoomScale)
+        return Double(SoftFogRenderer.reachPoints(cellPoints: CGFloat(cellPoints), minPoints: minPoints))
+            / Double(zoomScale)
     }
 
     /// The larger side of the cell at `coordinate` in map points; north-south grows with

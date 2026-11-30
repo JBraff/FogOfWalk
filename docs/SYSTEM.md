@@ -126,6 +126,11 @@ when not following and filled when following, with the same state exposed to Voi
 The map observes scene geometry to update heading orientation even for a direct
 landscape-left/right flip that does not change its size.
 
+Settings offers Boost visited areas, off by default. When on, visited cells keep a
+minimum radius of 8 pt instead of 3 pt however far the map zooms out, so a
+continent-wide view still shows where you have been. Original's holes fade toward
+that edge. Street-level views are unchanged.
+
 `HeadingMapView` owns a heading-only Core Location manager, separate from exploration.
 It runs only while the map has a window, the scene is active, location permission
 and heading hardware are available, and `LocationService.usesMapLocation` is true.

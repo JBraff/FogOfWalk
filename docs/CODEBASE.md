@@ -28,7 +28,7 @@ FogOfWalk/
       Landmark+CoreData.swift        # identifier (Wikidata QID), name, category, lat/lon, radius, dates
       WikidataLandmark.swift         # Value type read from landmarks.sqlite
       CellSnapshot.swift             # Immutable row-bucketed cell sets, read by the renderer off-main
-      GridSettings.swift             # todayHighlight (off/new/visited), showLandmarks, fogStyle, showLocationMarker (UserDefaults-backed)
+      GridSettings.swift             # todayHighlight (off/new/visited), showLandmarks, fogStyle, showLocationMarker, boostVisitedAreas (UserDefaults-backed)
       LocalityGeocoder.swift         # Reverse-geocodes cells → locality/state/country (CLGeocoder)
       DiscoveryStatsModel.swift      # Stats sheet model: counts, streaks, locality/state/country lists
       USState.swift                  # 50-state normalization for the States list
@@ -141,7 +141,7 @@ Six `@MainActor @Observable` objects are created in `AppServices.init` during
 | Type | Role |
 |------|------|
 | `ExplorationStore` | Source of truth for visited cells, today/total counts, highlight cache; wraps Core Data |
-| `GridSettings` | `todayHighlight` (cells new today, visited today, or off), `showLandmarks` (pin display) and `fogStyle` (Original, Trail or Spotlight; Original is the default), `showLocationMarker` (blue dot display; on by default) |
+| `GridSettings` | `todayHighlight` (cells new today, visited today, or off), `showLandmarks` (pin display) and `fogStyle` (Original, Trail or Spotlight; Original is the default), `showLocationMarker` (blue dot display; on by default), `boostVisitedAreas` (larger minimum cell size when zoomed out; off by default) |
 | `LocationService` | Permission, tracking, Study source/OFF control; exposes `onLocationUpdate` |
 | `LocalityGeocoder` | Background reverse-geocoding queue for new and untagged cells |
 | `LandmarkStore` | Landmark rows and discovery state; owns the Wikidata migration |
@@ -203,10 +203,17 @@ Hole radius is 0.9 × the projected cell size, floored at `kMinCellScreenPoints`
 `zoomScale`, so **visited cells stay visible at every zoom level, including world zoom**. The
 renderer applies no cell-count cap. The `radius > 0.5` guards are inert because of that floor.
 
+**Boost visited areas** (`GridSettings.boostVisitedAreas`, carried as
+`FogAppearance.boostVisited`) raises that floor to `kBoostedMinCellScreenPoints` (8 pt) in
+every style, read through `FogAppearance.minCellScreenPoints`. It changes nothing once cells
+project larger than the floor, so it only shows at city-wide zoom and beyond. Because the
+floor reaches past the cell, `draw` reads cells that far outside the tile in every style, and
+`fogDirtyRect` pads a changed cell by it.
+
 **Trail** and **Spotlight** are drawn by `SoftFogRenderer`:
 1. Fill the tile with a slate fog (lighter in light mode, darker in dark mode) and a faint
    cloud texture tiled on a grid anchored to the map, so it lines up across tiles.
-2. Paint each visited cell as a disc (0.78 × the projected cell size, floored at 3 pt) into a
+2. Paint each visited cell as a disc (0.78 × the projected cell size, floored at 3 pt, or 8 pt with boost) into a
    greyscale mask at half a pixel per screen point, blur it with vImage box passes (kernel
    grows with the cell size, capped; none when cells are tiny), and clear the fog through it
    with `clip(to:mask:)` and `.destinationOut`. The cost follows the tile size and the cells in

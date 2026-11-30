@@ -75,6 +75,11 @@ final class FogRefreshTests: XCTestCase {
             XCTAssertEqual(renderer.fullRedraws, 4)
             XCTAssertTrue(renderer.appearance.highlightActive)
 
+            coordinator.gridSettings.boostVisitedAreas = true
+            XCTAssertTrue(coordinator.refreshFogIfChanged(in: .active))
+            XCTAssertEqual(renderer.fullRedraws, 5)
+            XCTAssertTrue(renderer.appearance.boostVisited)
+
             // Background pushes wait for the foreground, as before.
             coordinator.gridSettings.fogStyle = .spotlight
             XCTAssertFalse(coordinator.refreshFogIfChanged(in: .background))
@@ -99,9 +104,9 @@ final class FogRefreshTests: XCTestCase {
             XCTAssertNil(C.changedCells(visited: ([], many), recent: ([], [])))
             XCTAssertNil(C.changedCells(visited: ([], []), recent: ([], many)))
 
-            XCTAssertNil(C.fogDirtyRect(changedCells: nil, zoomScale: 1))
-            XCTAssertNil(C.fogDirtyRect(changedCells: [a], zoomScale: nil))
-            XCTAssertEqual(C.fogDirtyRect(changedCells: [], zoomScale: 1)?.isNull, true)
+            XCTAssertNil(C.fogDirtyRect(changedCells: nil, zoomScale: 1, minPoints: 3))
+            XCTAssertNil(C.fogDirtyRect(changedCells: [a], zoomScale: nil, minPoints: 3))
+            XCTAssertEqual(C.fogDirtyRect(changedCells: [], zoomScale: 1, minPoints: 3)?.isNull, true)
         }
     }
 
@@ -111,9 +116,15 @@ final class FogRefreshTests: XCTestCase {
         await MainActor.run {
             let cell = GridMath.cellID(for: Self.center)
             let zoomScale: MKZoomScale = 0.001
-            let rect = MapContainerView.Coordinator.fogDirtyRect(changedCells: [cell], zoomScale: zoomScale)
-            let reach = Double(SoftFogRenderer.reachPoints(cellPoints: 0)) / Double(zoomScale)
+            let rect = MapContainerView.Coordinator.fogDirtyRect(changedCells: [cell], zoomScale: zoomScale,
+                                                                 minPoints: 3)
+            let reach = Double(SoftFogRenderer.reachPoints(cellPoints: 0, minPoints: 3)) / Double(zoomScale)
             XCTAssertGreaterThanOrEqual(rect?.size.width ?? 0, 2 * reach)
+
+            let boosted = FogOverlayRenderer.kBoostedMinCellScreenPoints
+            let boostedRect = MapContainerView.Coordinator.fogDirtyRect(
+                changedCells: [cell], zoomScale: zoomScale, minPoints: boosted)
+            XCTAssertGreaterThanOrEqual(boostedRect?.size.width ?? 0, 2 * Double(boosted) / Double(zoomScale))
         }
     }
 }
