@@ -74,15 +74,26 @@ final class GridSettingsTests: XCTestCase {
         }
     }
 
-    func testBoostVisitedAreasDefaultsToOffAndPersists() async {
+    func testBoostVisitedAreasDefaultsToOn() async {
         await MainActor.run {
-            let defaults = makeDefaults()
-            XCTAssertFalse(GridSettings(defaults: defaults).boostVisitedAreas)
-            let settings = GridSettings(defaults: defaults)
-            settings.boostVisitedAreas = true
-            XCTAssertTrue(GridSettings(defaults: defaults).boostVisitedAreas)
-            settings.boostVisitedAreas = false
-            XCTAssertFalse(GridSettings(defaults: defaults).boostVisitedAreas)
+            XCTAssertTrue(GridSettings(defaults: makeDefaults()).boostVisitedAreas)
+            XCTAssertTrue(GridSettings(defaults: nil).boostVisitedAreas)
+        }
+    }
+
+    func testBoostVisitedAreasEnablesOnUpgradeAndPersistsLaterChoices() async {
+        await MainActor.run {
+            for previousChoice in [false, true] {
+                let defaults = makeDefaults()
+                defaults.set(previousChoice, forKey: "com.fogofwalk.boostVisitedAreas")
+
+                let settings = GridSettings(defaults: defaults)
+                XCTAssertTrue(settings.boostVisitedAreas)
+                settings.boostVisitedAreas = false
+                XCTAssertFalse(GridSettings(defaults: defaults).boostVisitedAreas)
+                settings.boostVisitedAreas = true
+                XCTAssertTrue(GridSettings(defaults: defaults).boostVisitedAreas)
+            }
         }
     }
 
