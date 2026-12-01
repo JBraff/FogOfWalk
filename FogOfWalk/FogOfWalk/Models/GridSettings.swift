@@ -91,7 +91,7 @@ final class GridSettings {
     }
 
     /// Draws visited areas larger when the map is zoomed far out, so a continent-wide view
-    /// still shows where you have been. Off by default.
+    /// still shows where you have been. On by default.
     var boostVisitedAreas: Bool {
         didSet {
             defaults?.set(boostVisitedAreas, forKey: Keys.boostVisitedAreas)
@@ -105,7 +105,8 @@ final class GridSettings {
         static let showLandmarks  = "com.fogofwalk.showLandmarks"
         static let fogStyle       = "com.fogofwalk.fogStyle"
         static let showLocationMarker = "com.fogofwalk.showLocationMarker"
-        static let boostVisitedAreas = "com.fogofwalk.boostVisitedAreas"
+        // Start fresh with the enabled default for installs that used the original off-by-default key.
+        static let boostVisitedAreas = "com.fogofwalk.boostVisitedAreas.v2"
     }
 
     /// The cutoff date for highlighting — start of today when active, nil when off.
@@ -125,6 +126,6 @@ final class GridSettings {
         showLandmarks  = defaults?.bool(forKey: Keys.showLandmarks) ?? false
         fogStyle       = defaults?.string(forKey: Keys.fogStyle).flatMap(FogStyle.init(rawValue:)) ?? .original
         showLocationMarker = defaults?.object(forKey: Keys.showLocationMarker) as? Bool ?? true
-        boostVisitedAreas = defaults?.bool(forKey: Keys.boostVisitedAreas) ?? false
+        boostVisitedAreas = defaults?.object(forKey: Keys.boostVisitedAreas) as? Bool ?? true
     }
 }

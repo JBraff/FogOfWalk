@@ -75,10 +75,11 @@ final class FogRefreshTests: XCTestCase {
             XCTAssertEqual(renderer.fullRedraws, 4)
             XCTAssertTrue(renderer.appearance.highlightActive)
 
-            coordinator.gridSettings.boostVisitedAreas = true
+            XCTAssertTrue(renderer.appearance.boostVisited)
+            coordinator.gridSettings.boostVisitedAreas = false
             XCTAssertTrue(coordinator.refreshFogIfChanged(in: .active))
             XCTAssertEqual(renderer.fullRedraws, 5)
-            XCTAssertTrue(renderer.appearance.boostVisited)
+            XCTAssertFalse(renderer.appearance.boostVisited)
 
             // Background pushes wait for the foreground, as before.
             coordinator.gridSettings.fogStyle = .spotlight
