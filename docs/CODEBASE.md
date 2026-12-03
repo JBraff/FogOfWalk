@@ -230,14 +230,15 @@ edge and whole cities vanish at one zoom level (`testZoomedOutTileReadsCellsNear
    every visited cell clear.
 4. Trail strokes a cased curve through today's cells, 2.5 to 7 pt wide on screen. `TrailPath`
    links neighbouring cells (diagonals only when no orthogonal cell links them), joins two loose
-   ends at most one missing cell apart so a skipped location sample leaves no hole, splits the
+   ends at most one missing cell apart when each is the other's nearest (decided from nearby
+   cells alone, so tiles agree) so a skipped location sample leaves no hole, splits the
    links into chains at junctions, and draws each chain as a quadratic B-spline after one
    relaxation pass that evens out the staircase of cell centres. Chain ends stay on their cells
    and a lone cell is a dot. Bridging is drawing only: it never changes which cells are visited.
 
 A soft-style cell reaches `SoftFogRenderer.reachPoints(cellPoints:)` from its centre: the disc,
 the blur (four box passes spread `2 × (kernel − 1)` mask pixels, up to 56 pt) and the trail
-casing, or three cells if that is more, so the trail can bridge and smooth across a seam. `draw` reads cells that far outside the tile, and the mask is padded by the blur's
+casing, or `TrailPath.contextCells` (four) cells if that is more, so the trail can bridge and smooth across a seam. `draw` reads cells that far outside the tile, and the mask is padded by the blur's
 reach, so tiles drawn separately match at their seams
 (`testTiledRenderingMatchesOneRectangleAcrossASeam`). Discs are painted straight into the
 mask's pixels (an antialiased edge, keeping the larger value where discs overlap): filling

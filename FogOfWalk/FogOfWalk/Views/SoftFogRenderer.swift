@@ -23,13 +23,13 @@ struct SoftFogRenderer {
 
     /// Farthest a cell's drawing reaches from its centre, in screen points: the disc, its
     /// blur and the trail casing, plus a pixel of slack. The trail also bridges gaps and
-    /// smooths its curve from cells a few cells away, so it reads that far. `FogOverlayRenderer`
+    /// smooths its curve from cells up to `TrailPath.contextCells` away, so it reads that far. `FogOverlayRenderer`
     /// reads cells this far outside a tile, and the map redraws this far around a changed
     /// cell, so a tile edge never cuts a soft edge or a trail.
     static func reachPoints(cellPoints: CGFloat, minPoints: CGFloat) -> CGFloat {
         let soft = max(max(cellPoints * holeRadiusFactor, minPoints)
             + blurReachPoints(cellPoints: cellPoints), 5) + 2 / maskPixelsPerPoint
-        return max(soft, cellPoints * CGFloat(TrailPath.maxBridgeCells + 1))
+        return max(soft, cellPoints * CGFloat(TrailPath.contextCells))
     }
 
     /// Mask resolution. Edges are blurred anyway, so a coarse mask looks the same and is cheap.
@@ -137,7 +137,8 @@ struct SoftFogRenderer {
                            pointsPerUnit: CGFloat, in context: CGContext) {
         let path = CGMutablePath()
         for chain in TrailPath.chains(of: cells) {
-            path.addPath(TrailPath.path(through: chain.map { convert(GridMath.center(for: $0)) }))
+            path.addPath(TrailPath.path(through: chain.cells.map { convert(GridMath.center(for: $0)) },
+                                        closed: chain.isLoop))
         }
         let width = min(max(cellSize * pointsPerUnit * 0.26, 2.5), 7)
         context.saveGState()
