@@ -127,6 +127,21 @@ final class SoftFogRendererTests: XCTestCase {
         XCTAssertTrue(isTrail(pixelColor(at: point(center), in: image)))
     }
 
+    /// A missed location sample leaves one cell out of a walk. The trail still crosses it.
+    func testTrailBridgesAOneCellGap() {
+        let a = center, b = CellID(x: center.x + 2, y: center.y)
+        let image = render(.trail, cells: [a, b], today: [a, b])
+        let gap = point(CellID(x: center.x + 1, y: center.y))
+        XCTAssertTrue(isTrail(pixelColor(at: gap, in: image)), "The line runs across the missing cell")
+    }
+
+    func testTrailLeavesAWideGapOpen() {
+        let a = center, b = CellID(x: center.x + 3, y: center.y)
+        let image = render(.trail, cells: [a, b], today: [a, b])
+        let gap = point(CellID(x: center.x + 1, y: center.y))
+        XCTAssertFalse(isTrail(pixelColor(at: gap, in: image)))
+    }
+
     func testNoTrailWithoutTodayCells() {
         let image = render(.trail, cells: [center], today: [])
         XCTAssertLessThan(Int(pixelColor(at: point(center), in: image).a), 30)
@@ -173,6 +188,54 @@ final class SoftFogRendererTests: XCTestCase {
             let b = pixelColor(at: CGPoint(x: x, y: y), in: tiledBuffer, width: tiled.width, height: tiled.height).a
             XCTAssertLessThanOrEqual(abs(Int(a) - Int(b)), 3, "Fog differs across the seam at x = \(x)")
         }
+    }
+
+    /// The smoothed trail is drawn tile by tile from the cells each tile reads, which stop a
+    /// little past its edge. A staircase walk crossing the seam must still meet there.
+    func testTrailCurveMatchesAcrossASeam() {
+        let cellPoints: CGFloat = 100
+        let tileWidth: CGFloat = 256
+        let size = CGSize(width: tileWidth * 2, height: 512)
+        let step = kCellSizeMeters / GridMath.metersPerDegree
+        let origin = CellID(x: Int32(testCenter.longitude / step), y: Int32(testCenter.latitude / step))
+        let convert: (CLLocationCoordinate2D) -> CGPoint = { coord in
+            CGPoint(x: (coord.longitude / step - Double(origin.x)) * cellPoints,
+                    y: (Double(origin.y) + 5 - coord.latitude / step) * cellPoints)
+        }
+        // Right, up, right, up: a diagonal walk through ten cells.
+        var cells: [CellID] = []
+        for i in Int32(0)..<5 { cells += [CellID(x: origin.x + i, y: origin.y + i),
+                                          CellID(x: origin.x + i + 1, y: origin.y + i)] }
+
+        func image(tiles: [CGRect]) -> CGImage {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            return UIGraphicsImageRenderer(size: size, format: format).image { context in
+                for tile in tiles {
+                    let reach = SoftFogRenderer.reachPoints(cellPoints: cellPoints, minPoints: 3)
+                    let read = tile.insetBy(dx: -reach, dy: -reach)
+                    let near = cells.filter { read.contains(convert(GridMath.center(for: $0))) }
+                    SoftFogRenderer().render(cells: near, todayCells: near,
+                                             appearance: FogAppearance(style: .trail),
+                                             drawRect: tile, coordinateConverter: convert,
+                                             pointsPerUnit: 1, in: context.cgContext)
+                }
+            }.cgImage!
+        }
+        let whole = image(tiles: [CGRect(origin: .zero, size: size)])
+        let tiled = image(tiles: [CGRect(x: 0, y: 0, width: tileWidth, height: size.height),
+                                  CGRect(x: tileWidth, y: 0, width: tileWidth, height: size.height)])
+        let wholeBuffer = pixelBuffer(for: whole), tiledBuffer = pixelBuffer(for: tiled)
+        var trailPixels = 0
+        for y in stride(from: 0, to: Int(size.height), by: 2) {
+            for x in Int(tileWidth) - 6...Int(tileWidth) + 6 {
+                let a = pixelColor(at: CGPoint(x: x, y: y), in: wholeBuffer, width: whole.width, height: whole.height)
+                let b = pixelColor(at: CGPoint(x: x, y: y), in: tiledBuffer, width: tiled.width, height: tiled.height)
+                if isTrail(a) { trailPixels += 1 }
+                XCTAssertEqual(isTrail(a), isTrail(b), "Trail differs across the seam at (\(x), \(y))")
+            }
+        }
+        XCTAssertGreaterThan(trailPixels, 0, "The walk crosses the seam")
     }
 
     /// Zoomed out to a continent, a cell projects far below a point. Boost visited areas

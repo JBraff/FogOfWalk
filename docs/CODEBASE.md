@@ -48,6 +48,7 @@ FogOfWalk/
       FogOverlay.swift               # FogOverlay (MKOverlay), FogRenderer (pure CG, Original), FogAppearance,
                                      # FogOverlayRenderer
       SoftFogRenderer.swift          # Trail and Spotlight styles (pure CG): blurred cell mask, texture, trail
+      TrailPath.swift                # Trail geometry: cell chains, one-cell gap bridging, curve smoothing
       LandmarkAnnotationView.swift   # Lightweight annotations + reusable fixed-size discovered pins / inert "?" hints
       LandmarkInteractionFixture.swift # Debug-only in-memory map for XCUITest gestures
       LandmarkDetailView.swift       # Sheet for a tapped discovered pin
@@ -227,12 +228,16 @@ edge and whole cities vanish at one zoom level (`testZoomedOutTileReadsCellsNear
 3. Spotlight, while the highlight is on, clears earlier walks only partly
    (`spotlightClearing`) and then clears today's cells fully. With the highlight off it shows
    every visited cell clear.
-4. Trail strokes a cased line joining neighbouring today cells (diagonals only when no
-   orthogonal cell links them) plus a dot per cell, 2.5 to 7 pt wide on screen.
+4. Trail strokes a cased curve through today's cells, 2.5 to 7 pt wide on screen. `TrailPath`
+   links neighbouring cells (diagonals only when no orthogonal cell links them), joins two loose
+   ends at most one missing cell apart so a skipped location sample leaves no hole, splits the
+   links into chains at junctions, and draws each chain as a quadratic B-spline after one
+   relaxation pass that evens out the staircase of cell centres. Chain ends stay on their cells
+   and a lone cell is a dot. Bridging is drawing only: it never changes which cells are visited.
 
 A soft-style cell reaches `SoftFogRenderer.reachPoints(cellPoints:)` from its centre: the disc,
 the blur (four box passes spread `2 × (kernel − 1)` mask pixels, up to 56 pt) and the trail
-casing. `draw` reads cells that far outside the tile, and the mask is padded by the blur's
+casing, or three cells if that is more, so the trail can bridge and smooth across a seam. `draw` reads cells that far outside the tile, and the mask is padded by the blur's
 reach, so tiles drawn separately match at their seams
 (`testTiledRenderingMatchesOneRectangleAcrossASeam`). Discs are painted straight into the
 mask's pixels (an antialiased edge, keeping the larger value where discs overlap): filling

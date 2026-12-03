@@ -46,11 +46,11 @@ final class FogRefreshTests: XCTestCase {
             XCTAssertEqual(renderer.partialRedraws.count, 1)
             let dirty = renderer.partialRedraws[0]
             XCTAssertTrue(dirty.contains(MKMapPoint(GridMath.center(for: cell))))
-            // The area covers the neighbouring cell a trail line runs to, but stays far
-            // smaller than the visible map.
+            // The area covers the cells a trail line can bridge to or bend toward, three cells
+            // each way, but stays well short of the visible map.
             let neighbour = CellID(x: cell.x + 1, y: cell.y + 1)
             XCTAssertTrue(dirty.contains(MKMapPoint(GridMath.center(for: neighbour))))
-            XCTAssertLessThan(dirty.size.width, mapView.visibleMapRect.size.width / 4)
+            XCTAssertLessThan(dirty.size.width, mapView.visibleMapRect.size.width / 2)
             XCTAssertTrue(renderer.snapshot.cells.contains(cell))
         }
     }
