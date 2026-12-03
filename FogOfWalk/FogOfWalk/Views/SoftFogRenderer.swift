@@ -78,8 +78,11 @@ struct SoftFogRenderer {
         context.clip(to: drawRect)
         context.interpolationQuality = .high
 
+        // Trail keeps its light look in dark mode; the dark palette looked muddy with the trail.
+        let isDark = appearance.isDark && appearance.style != .trail
+
         // 1. Fog with a faint cloud texture.
-        context.setFillColor(appearance.isDark ? darkFog : lightFog)
+        context.setFillColor(isDark ? darkFog : lightFog)
         context.fill(drawRect)
         drawTexture(in: drawRect, pointsPerUnit: pointsPerUnit, context: context)
 
@@ -104,7 +107,7 @@ struct SoftFogRenderer {
 
         // 3. Trail through today's cells.
         if appearance.style == .trail, !todayCells.isEmpty {
-            drawTrail(todayCells, cellSize: cellSize, isDark: appearance.isDark, convert: convert,
+            drawTrail(todayCells, cellSize: cellSize, isDark: isDark, convert: convert,
                       pointsPerUnit: pointsPerUnit, in: context)
         }
     }

@@ -84,10 +84,19 @@ final class SoftFogRendererTests: XCTestCase {
                           "The 3 pt minimum must keep a lone cell visible at country zoom")
     }
 
-    func testDarkModeUsesADarkerFog() {
-        let light = pixelColor(at: CGPoint(x: 10, y: 10), in: render(.trail, cells: []))
-        let dark  = pixelColor(at: CGPoint(x: 10, y: 10), in: render(.trail, cells: [], isDark: true))
+    func testDarkModeUsesADarkerFogForSpotlight() {
+        let light = pixelColor(at: CGPoint(x: 10, y: 10), in: render(.spotlight, cells: []))
+        let dark  = pixelColor(at: CGPoint(x: 10, y: 10), in: render(.spotlight, cells: [], isDark: true))
         XCTAssertLessThan(Int(dark.r) + Int(dark.g) + Int(dark.b), Int(light.r) + Int(light.g) + Int(light.b))
+    }
+
+    func testTrailIgnoresDarkMode() {
+        let light = render(.trail, cells: [center], today: [center])
+        let dark  = render(.trail, cells: [center], today: [center], isDark: true)
+        for p in [CGPoint(x: 10, y: 10), point(center, span: 300)] {
+            let l = pixelColor(at: p, in: light), d = pixelColor(at: p, in: dark)
+            XCTAssertEqual([l.r, l.g, l.b, l.a], [d.r, d.g, d.b, d.a])
+        }
     }
 
     // MARK: - Spotlight
