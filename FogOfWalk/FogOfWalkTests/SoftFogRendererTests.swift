@@ -127,6 +127,21 @@ final class SoftFogRendererTests: XCTestCase {
         XCTAssertTrue(isTrail(pixelColor(at: point(center), in: image)))
     }
 
+    /// A missed location sample leaves one cell out of a walk. The trail still crosses it.
+    func testTrailBridgesAOneCellGap() {
+        let a = center, b = CellID(x: center.x + 2, y: center.y)
+        let image = render(.trail, cells: [a, b], today: [a, b])
+        let gap = point(CellID(x: center.x + 1, y: center.y))
+        XCTAssertTrue(isTrail(pixelColor(at: gap, in: image)), "The line runs across the missing cell")
+    }
+
+    func testTrailLeavesAWideGapOpen() {
+        let a = center, b = CellID(x: center.x + 3, y: center.y)
+        let image = render(.trail, cells: [a, b], today: [a, b])
+        let gap = point(CellID(x: center.x + 1, y: center.y))
+        XCTAssertFalse(isTrail(pixelColor(at: gap, in: image)))
+    }
+
     func testNoTrailWithoutTodayCells() {
         let image = render(.trail, cells: [center], today: [])
         XCTAssertLessThan(Int(pixelColor(at: point(center), in: image).a), 30)
@@ -173,6 +188,77 @@ final class SoftFogRendererTests: XCTestCase {
             let b = pixelColor(at: CGPoint(x: x, y: y), in: tiledBuffer, width: tiled.width, height: tiled.height).a
             XCTAssertLessThanOrEqual(abs(Int(a) - Int(b)), 3, "Fog differs across the seam at x = \(x)")
         }
+    }
+
+    /// The smoothed trail is drawn tile by tile from the cells each tile reads, which stop a
+    /// little past its edge. A staircase walk crossing the seam must still meet there.
+    func testTrailCurveMatchesAcrossASeam() {
+        let step = kCellSizeMeters / GridMath.metersPerDegree
+        let origin = CellID(x: Int32(testCenter.longitude / step), y: Int32(testCenter.latitude / step))
+        // Right, up, right, up: a diagonal walk through ten cells.
+        var cells: [CellID] = []
+        for i in Int32(0)..<5 { cells += [CellID(x: origin.x + i, y: origin.y + i),
+                                          CellID(x: origin.x + i + 1, y: origin.y + i)] }
+        assertTrailMatchesAcrossSeam(cells: cells, cellPoints: 100, origin: origin, seamX: 256)
+    }
+
+    /// One walk goes round a block eight cells off and returns two cells from where it left,
+    /// and the seam cuts through that gap. Whether the gap is bridged must not depend on how
+    /// much of the detour a tile reads.
+    func testTrailBridgeMatchesAcrossASeamWithADistantDetour() {
+        let step = kCellSizeMeters / GridMath.metersPerDegree
+        let origin = CellID(x: Int32(testCenter.longitude / step), y: Int32(testCenter.latitude / step))
+        func at(_ dx: Int, _ dy: Int) -> CellID { CellID(x: origin.x + Int32(dx), y: origin.y + Int32(dy)) }
+        var cells = (-8...0).map { at($0, 0) }
+        cells += (1...6).map { at(-8, $0) }
+        cells += (-7...2).map { at($0, 6) }
+        cells += (0...5).map { at(2, $0) }
+        // Cell (1, 0), the missing one, sits on the seam.
+        assertTrailMatchesAcrossSeam(cells: cells, cellPoints: 40, origin: origin, seamX: 40 * 9 + 20)
+    }
+
+    /// Draws `cells` in one rectangle and in two tiles that each read only the cells within
+    /// the renderer's reach of their own edges, and checks the trail is the same around `seamX`.
+    func assertTrailMatchesAcrossSeam(cells: [CellID], cellPoints: CGFloat, origin: CellID,
+                                      seamX: CGFloat, file: StaticString = #filePath, line: UInt = #line) {
+        let step = kCellSizeMeters / GridMath.metersPerDegree
+        // Cell (origin.x + 1, origin.y) is centred on the seam.
+        let shift = seamX - (CGFloat(1) + 0.5) * cellPoints
+        let size = CGSize(width: seamX * 2, height: cellPoints * 8)
+        let convert: (CLLocationCoordinate2D) -> CGPoint = { coord in
+            CGPoint(x: (coord.longitude / step - Double(origin.x)) * cellPoints + shift,
+                    y: (Double(origin.y) + 7 - coord.latitude / step) * cellPoints)
+        }
+        func image(tiles: [CGRect]) -> CGImage {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            return UIGraphicsImageRenderer(size: size, format: format).image { context in
+                for tile in tiles {
+                    let reach = SoftFogRenderer.reachPoints(cellPoints: cellPoints, minPoints: 3)
+                    let read = tile.insetBy(dx: -reach, dy: -reach)
+                    let near = cells.filter { read.contains(convert(GridMath.center(for: $0))) }
+                    SoftFogRenderer().render(cells: near, todayCells: near,
+                                             appearance: FogAppearance(style: .trail),
+                                             drawRect: tile, coordinateConverter: convert,
+                                             pointsPerUnit: 1, in: context.cgContext)
+                }
+            }.cgImage!
+        }
+        let whole = image(tiles: [CGRect(origin: .zero, size: size)])
+        let tiled = image(tiles: [CGRect(x: 0, y: 0, width: seamX, height: size.height),
+                                  CGRect(x: seamX, y: 0, width: seamX, height: size.height)])
+        let wholeBuffer = pixelBuffer(for: whole), tiledBuffer = pixelBuffer(for: tiled)
+        var trailPixels = 0
+        for y in stride(from: 0, to: Int(size.height), by: 2) {
+            for x in Int(seamX) - 6...Int(seamX) + 6 {
+                let a = pixelColor(at: CGPoint(x: x, y: y), in: wholeBuffer, width: whole.width, height: whole.height)
+                let b = pixelColor(at: CGPoint(x: x, y: y), in: tiledBuffer, width: tiled.width, height: tiled.height)
+                if isTrail(a) { trailPixels += 1 }
+                XCTAssertEqual(isTrail(a), isTrail(b), "Trail differs across the seam at (\(x), \(y))",
+                               file: file, line: line)
+            }
+        }
+        XCTAssertGreaterThan(trailPixels, 0, "The walk crosses the seam", file: file, line: line)
     }
 
     /// Zoomed out to a continent, a cell projects far below a point. Boost visited areas
