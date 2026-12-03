@@ -218,7 +218,7 @@ centre lies north of its latitude midpoint, so that skips a band along the tile'
 edge and whole cities vanish at one zoom level (`testZoomedOutTileReadsCellsNearItsSouthernEdge`).
 
 **Trail** and **Spotlight** are drawn by `SoftFogRenderer`:
-1. Fill the tile with a slate fog (lighter in light mode, darker in dark mode) and a faint
+1. Fill the tile with a slate fog (lighter in light mode; darker in dark mode for Spotlight, while Trail always uses the light fog and trail colors) and a faint
    cloud texture tiled on a grid anchored to the map, so it lines up across tiles.
 2. Paint each visited cell as a disc (0.78 × the projected cell size, floored at 3 pt, or 8 pt with boost) into a
    greyscale mask at half a pixel per screen point, blur it with vImage box passes (kernel
