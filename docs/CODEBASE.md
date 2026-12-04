@@ -401,6 +401,8 @@ produces:
   rolling 24 hours).
 - A 7-day chart, current and longest streaks, and estimated distance (cell count × 50 m).
 - Locality lists per period, with longitude centers and spans unwrapped across the date line.
+  Today starts at midnight; This Week and This Month are the last 7 and 30 days, counting
+  today, so the month always contains the week.
 - First walk uses the earliest non-nil visit date; incomplete rows still count in totals.
 - All-time **States**, limited to the 50 US states and normalized through `USState`.
 - All-time **Countries**, excluding nil, blank, and "Unknown" labels. Unresolved cells still
