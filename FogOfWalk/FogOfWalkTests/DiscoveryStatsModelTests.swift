@@ -727,7 +727,7 @@ final class DiscoveryStatsModelTests: XCTestCase {
             let container = makeInMemoryContainer()
             let ctx       = container.viewContext
             let now       = Date()
-            // Use 40 days ago to ensure we land in a different calendar month
+            // 40 days ago is outside the 30-day This Month window
             let twoMonthsAgo = now.addingTimeInterval(-40 * 86400)
 
             insertCell(in: ctx, x: 0, y: 0, firstVisited: now,          locality: "Thismonthburg")
@@ -741,6 +741,33 @@ final class DiscoveryStatsModelTests: XCTestCase {
 
             let allTimeNames = model.locality(for: .allTime).map { $0.name }
             XCTAssertTrue(allTimeNames.contains("Oldmonthton"), "Old cell should appear in .allTime")
+        }
+    }
+
+    // Regression: This Month started at the first of the calendar month while This Week
+    // reached back 7 days, so early in a month the month list showed fewer areas than the week.
+    func testThisMonthIsTheLast30DaysAndContainsThisWeek() async {
+        await MainActor.run {
+            let container = makeInMemoryContainer()
+            let ctx       = container.viewContext
+            let calendar  = Calendar.current
+            let now       = Date()
+            func daysAgo(_ n: Int) -> Date {
+                calendar.date(byAdding: .day, value: -n, to: now)!
+            }
+
+            insertCell(in: ctx, x: 0, y: 0, firstVisited: daysAgo(6),  locality: "Weekend")
+            insertCell(in: ctx, x: 1, y: 0, firstVisited: daysAgo(29), locality: "Edgeworth")
+            insertCell(in: ctx, x: 2, y: 0, firstVisited: daysAgo(31), locality: "Pastville")
+
+            let model = DiscoveryStatsModel()
+            model.refresh(context: ctx)
+
+            let week  = Set(model.locality(for: .thisWeek).map(\.name))
+            let month = Set(model.locality(for: .thisMonth).map(\.name))
+            XCTAssertEqual(week, ["Weekend"])
+            XCTAssertTrue(week.isSubset(of: month), "This Month should include every This Week area")
+            XCTAssertEqual(month, ["Weekend", "Edgeworth"])
         }
     }
 

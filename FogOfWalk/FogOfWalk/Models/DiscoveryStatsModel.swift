@@ -142,8 +142,11 @@ final class DiscoveryStatsModel {
             for: calendar.date(byAdding: .day, value: -6, to: now) ?? now
         )
         let cutoffToday = calendar.startOfDay(for: now)
-        let cutoffMonth = calendar.dateInterval(of: .month, for: now)?.start
-                          ?? calendar.startOfDay(for: calendar.date(byAdding: .month, value: -1, to: now) ?? now)
+        // "This Month" is the last 30 days, rolling like "This Week", so it always contains
+        // the week. A calendar month would hold only a few days at the start of each month.
+        let cutoffMonth = calendar.startOfDay(
+            for: calendar.date(byAdding: .day, value: -29, to: now) ?? now
+        )
 
         // Single pass: accumulate all stat buckets simultaneously.
         var allDayCounts:      [Date: Int]        = [:]
