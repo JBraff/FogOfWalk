@@ -553,6 +553,29 @@ final class DiscoveryStatsModelTests: XCTestCase {
         }
     }
 
+    // Regression: equal counts kept Dictionary order, so a capped stats list could hide a
+    // different locality at the cutoff on each refresh.
+    func testLocalitiesWithEqualCountsSortByName() async {
+        await MainActor.run {
+            let container = makeInMemoryContainer()
+            let ctx       = container.viewContext
+            let now       = Date()
+
+            let names = ["Delta", "alpha", "Charlie", "Bravo", "Echo"]
+            for (x, name) in names.enumerated() {
+                insertCell(in: ctx, x: Int32(x), y: 0, firstVisited: now, locality: name)
+            }
+            insertCell(in: ctx, x: 9, y: 0, firstVisited: now, locality: "Zulu")
+            insertCell(in: ctx, x: 10, y: 0, firstVisited: now, locality: "Zulu")
+
+            let model = DiscoveryStatsModel()
+            model.refresh(context: ctx)
+
+            XCTAssertEqual(model.locality(for: .allTime).map(\.name),
+                           ["Zulu", "alpha", "Bravo", "Charlie", "Delta", "Echo"])
+        }
+    }
+
     func testAllTimeByLocalityIsEmptyWhenNoData() async {
         await MainActor.run {
             let container = makeInMemoryContainer()

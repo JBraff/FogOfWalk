@@ -406,6 +406,12 @@ produces:
 - All-time **Countries**, excluding nil, blank, and "Unknown" labels. Unresolved cells still
   contribute to exploration totals.
 
+Locality lists sort by count descending, then by name. The stats sheet's **By Location**,
+**States** and **Countries** lists share `LocalityRowList`, which caps each at
+`LocalityRowList.rowLimit` (10) rows; Show More reveals the rest and Show Less collapses
+back and scrolls to the section. Changing the By Location period collapses it. The model
+still computes the full lists; the cap is view-only.
+
 Tapping a locality row navigates the map through `MapNavigationTarget`. There is **no
 "% of city explored" feature**: it was removed along with `ExplorationStore.totalCellCount`
 in commit 938ef32, so ignore older docs that describe it.
