@@ -173,7 +173,7 @@ enum TrailPath {
         }
     }
 
-    private static func ordered(_ a: CellID, _ b: CellID) -> Bool {
+    nonisolated private static func ordered(_ a: CellID, _ b: CellID) -> Bool {
         a.x != b.x ? a.x < b.x : a.y < b.y
     }
 }
