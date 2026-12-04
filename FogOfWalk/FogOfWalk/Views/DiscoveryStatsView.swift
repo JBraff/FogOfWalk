@@ -8,10 +8,14 @@ struct DiscoveryStatsView: View {
     @Environment(LandmarkStore.self)     private var landmarkStore
     @Environment(\.dismiss)              private var dismiss
 
+    /// Maximum rows the By Location list shows while collapsed.
+    static let localityRowLimit = 10
+
     var onNavigate: ((MapNavigationTarget) -> Void)?
 
     @State private var model = DiscoveryStatsModel()
     @State private var localityPeriod: LocalityPeriod = .thisWeek
+    @State private var showAllLocalities = false
 
     var body: some View {
         NavigationStack {
@@ -80,8 +84,20 @@ struct DiscoveryStatsView: View {
 
     // MARK: - By location
 
+    /// Rows the By Location list shows: the top `localityRowLimit` while
+    /// collapsed, all of them once expanded. Exposed for tests.
+    static func visibleLocalities(_ stats: [LocalityStats], showAll: Bool) -> [LocalityStats] {
+        showAll ? stats : Array(stats.prefix(localityRowLimit))
+    }
+
+    /// Whether the By Location list needs the Show More / Show Less button.
+    static func needsShowMoreButton(_ stats: [LocalityStats]) -> Bool {
+        stats.count > localityRowLimit
+    }
+
     private var localitySection: some View {
         let data = model.locality(for: localityPeriod)
+        let visible = Self.visibleLocalities(data, showAll: showAllLocalities)
         return GroupBox {
             if data.isEmpty {
                 Text("No areas explored \(localityPeriod.emptyStateLabel).")
@@ -90,7 +106,7 @@ struct DiscoveryStatsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 VStack(spacing: 0) {
-                    ForEach(data) { stat in
+                    ForEach(visible) { stat in
                         LocalityRow(
                             stat: stat,
                             maxCount: data.first?.count ?? 1,
@@ -99,9 +115,25 @@ struct DiscoveryStatsView: View {
                                 dismiss()
                             }}
                         )
-                        if stat.id != data.last?.id {
+                        if stat.id != visible.last?.id {
                             Divider()
                         }
+                    }
+                    if Self.needsShowMoreButton(data) {
+                        Divider()
+                        Button {
+                            withAnimation { showAllLocalities.toggle() }
+                        } label: {
+                            Text(showAllLocalities
+                                 ? "Show Less"
+                                 : "Show More (\(data.count - Self.localityRowLimit) more)")
+                                .font(.subheadline)
+                                .fontWeight(.medium)
+                                .foregroundStyle(Color.accentColor)
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.vertical, 8)
                     }
                 }
             }
