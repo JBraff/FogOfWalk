@@ -8,29 +8,27 @@ struct DiscoveryStatsView: View {
     @Environment(LandmarkStore.self)     private var landmarkStore
     @Environment(\.dismiss)              private var dismiss
 
-    /// Maximum rows the By Location list shows while collapsed.
-    static let localityRowLimit = 10
-
     var onNavigate: ((MapNavigationTarget) -> Void)?
 
     @State private var model = DiscoveryStatsModel()
     @State private var localityPeriod: LocalityPeriod = .thisWeek
-    @State private var showAllLocalities = false
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 24) {
-                    summaryCards
-                    weeklyChart
-                    localitySection
-                    statesSection
-                    countriesSection
-                    allTimeSection
-                    landmarksSection
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 24) {
+                        summaryCards
+                        weeklyChart
+                        localitySection(scrollTo: proxy)
+                        statesSection(scrollTo: proxy)
+                        countriesSection(scrollTo: proxy)
+                        allTimeSection
+                        landmarksSection
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 20)
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 20)
             }
             .navigationTitle("Discovery Stats")
             .navigationBarTitleDisplayMode(.large)
@@ -84,20 +82,14 @@ struct DiscoveryStatsView: View {
 
     // MARK: - By location
 
-    /// Rows the By Location list shows: the top `localityRowLimit` while
-    /// collapsed, all of them once expanded. Exposed for tests.
-    static func visibleLocalities(_ stats: [LocalityStats], showAll: Bool) -> [LocalityStats] {
-        showAll ? stats : Array(stats.prefix(localityRowLimit))
+    /// Collapsing a long list leaves the scroll offset where the expanded list ended, so
+    /// Show Less scrolls just far enough to bring that list's section back into view.
+    private func scrollBack(_ proxy: ScrollViewProxy, to section: String) -> () -> Void {
+        { withAnimation { proxy.scrollTo(section) } }
     }
 
-    /// Whether the By Location list needs the Show More / Show Less button.
-    static func needsShowMoreButton(_ stats: [LocalityStats]) -> Bool {
-        stats.count > localityRowLimit
-    }
-
-    private var localitySection: some View {
+    private func localitySection(scrollTo proxy: ScrollViewProxy) -> some View {
         let data = model.locality(for: localityPeriod)
-        let visible = Self.visibleLocalities(data, showAll: showAllLocalities)
         return GroupBox {
             if data.isEmpty {
                 Text("No areas explored \(localityPeriod.emptyStateLabel).")
@@ -105,37 +97,10 @@ struct DiscoveryStatsView: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                VStack(spacing: 0) {
-                    ForEach(visible) { stat in
-                        LocalityRow(
-                            stat: stat,
-                            maxCount: data.first?.count ?? 1,
-                            action: onNavigate.map { navigate in {
-                                navigate(MapNavigationTarget(center: stat.center, span: stat.span))
-                                dismiss()
-                            }}
-                        )
-                        if stat.id != visible.last?.id {
-                            Divider()
-                        }
-                    }
-                    if Self.needsShowMoreButton(data) {
-                        Divider()
-                        Button {
-                            withAnimation { showAllLocalities.toggle() }
-                        } label: {
-                            Text(showAllLocalities
-                                 ? "Show Less"
-                                 : "Show More (\(data.count - Self.localityRowLimit) more)")
-                                .font(.subheadline)
-                                .fontWeight(.medium)
-                                .foregroundStyle(Color.accentColor)
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.plain)
-                        .padding(.vertical, 8)
-                    }
-                }
+                LocalityRowList(data: data, onNavigate: onNavigate, dismiss: { dismiss() },
+                                onCollapse: scrollBack(proxy, to: "byLocation"))
+                    // A new period starts collapsed rather than inheriting the last expansion.
+                    .id(localityPeriod)
             }
         } label: {
             VStack(alignment: .leading, spacing: 8) {
@@ -149,22 +114,27 @@ struct DiscoveryStatsView: View {
                 .pickerStyle(.segmented)
             }
         }
+        .id("byLocation")
     }
 
     // MARK: - States
 
-    private var statesSection: some View {
+    private func statesSection(scrollTo proxy: ScrollViewProxy) -> some View {
         LocalityListSection(title: "States",
                              visitedSummary: "\(model.stateStats.count) of \(USState.count) states visited",
                              emptyText: "No states explored yet.",
-                             data: model.stateStats, onNavigate: onNavigate, dismiss: { dismiss() })
+                             data: model.stateStats, onNavigate: onNavigate, dismiss: { dismiss() },
+                             onCollapse: scrollBack(proxy, to: "states"))
+            .id("states")
     }
 
     // MARK: - Countries
 
-    private var countriesSection: some View {
+    private func countriesSection(scrollTo proxy: ScrollViewProxy) -> some View {
         LocalityListSection(title: "Countries", emptyText: "No countries explored yet.",
-                             data: model.countryStats, onNavigate: onNavigate, dismiss: { dismiss() })
+                             data: model.countryStats, onNavigate: onNavigate, dismiss: { dismiss() },
+                             onCollapse: scrollBack(proxy, to: "countries"))
+            .id("countries")
     }
 
     // MARK: - All time
@@ -376,6 +346,7 @@ private struct LocalityListSection: View {
     let data: [LocalityStats]
     var onNavigate: ((MapNavigationTarget) -> Void)?
     var dismiss: () -> Void
+    let onCollapse: () -> Void
 
     var body: some View {
         GroupBox {
@@ -393,24 +364,80 @@ private struct LocalityListSection: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.bottom, 8)
                     }
-                    ForEach(data) { stat in
-                        LocalityRow(
-                            stat: stat,
-                            maxCount: data.first?.count ?? 1,
-                            action: onNavigate.map { navigate in {
-                                navigate(MapNavigationTarget(center: stat.center, span: stat.span))
-                                dismiss()
-                            }}
-                        )
-                        if stat.id != data.last?.id {
-                            Divider()
-                        }
-                    }
+                    LocalityRowList(data: data, onNavigate: onNavigate, dismiss: dismiss,
+                                    onCollapse: onCollapse)
                 }
             }
         } label: {
             Text(title)
                 .font(.headline)
         }
+    }
+}
+
+// MARK: - LocalityRowList
+
+/// The rows of a locality list, capped at `rowLimit` behind a Show More / Show Less button.
+struct LocalityRowList: View {
+    /// Maximum rows shown while collapsed.
+    static let rowLimit = 10
+
+    let data: [LocalityStats]
+    var onNavigate: ((MapNavigationTarget) -> Void)?
+    var dismiss: () -> Void
+    /// Called after Show Less has collapsed the list.
+    let onCollapse: () -> Void
+
+    @State private var showAll = false
+
+    var body: some View {
+        let visible = Self.visibleRows(data, showAll: showAll)
+        VStack(spacing: 0) {
+            ForEach(visible) { stat in
+                LocalityRow(
+                    stat: stat,
+                    maxCount: data.first?.count ?? 1,
+                    action: onNavigate.map { navigate in {
+                        navigate(MapNavigationTarget(center: stat.center, span: stat.span))
+                        dismiss()
+                    }}
+                )
+                if stat.id != visible.last?.id {
+                    Divider()
+                }
+            }
+            if Self.needsShowMoreButton(data) {
+                Divider()
+                Button {
+                    withAnimation { showAll.toggle() }
+                } label: {
+                    Text(Self.buttonTitle(rowCount: data.count, showAll: showAll))
+                        .font(.subheadline)
+                        .fontWeight(.medium)
+                        .foregroundStyle(Color.accentColor)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        // Scroll once the collapsed layout exists, not against the expanded one.
+        .onChange(of: showAll) { _, expanded in
+            if !expanded { onCollapse() }
+        }
+    }
+
+    /// The top `rowLimit` rows while collapsed, all of them once expanded.
+    static func visibleRows(_ stats: [LocalityStats], showAll: Bool) -> [LocalityStats] {
+        showAll ? stats : Array(stats.prefix(rowLimit))
+    }
+
+    static func needsShowMoreButton(_ stats: [LocalityStats]) -> Bool {
+        stats.count > rowLimit
+    }
+
+    static func buttonTitle(rowCount: Int, showAll: Bool) -> String {
+        showAll ? "Show Less" : "Show \(rowCount - rowLimit) More"
     }
 }

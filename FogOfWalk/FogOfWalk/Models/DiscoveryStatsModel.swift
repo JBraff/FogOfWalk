@@ -263,7 +263,13 @@ final class DiscoveryStatsModel {
                     span: geometry.span
                 )
             }
-            .sorted { $0.count > $1.count }
+            // Ties sort by name so a capped list cuts at the same row every refresh. The
+            // final plain comparison orders names the localized compare treats as equal.
+            .sorted { a, b in
+                if a.count != b.count { return a.count > b.count }
+                let order = a.name.localizedStandardCompare(b.name)
+                return order == .orderedSame ? a.name < b.name : order == .orderedAscending
+            }
         }
 
         localityByPeriod = [

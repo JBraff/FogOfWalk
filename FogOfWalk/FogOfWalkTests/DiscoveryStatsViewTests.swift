@@ -19,39 +19,46 @@ final class DiscoveryStatsViewTests: XCTestCase {
     // MARK: - By Location list cap
 
     // Regression: the By Location section rendered every locality row, so a busy
-    // period made the stats sheet grow very long. The list now caps at
-    // DiscoveryStatsView.localityRowLimit rows behind a Show More / Show Less button.
+    // period made the stats sheet grow very long. The By Location, States and Countries
+    // lists now cap at LocalityRowList.rowLimit rows behind a Show More / Show Less button.
     func testByLocationListCapsAtRowLimitWhileCollapsed() {
         let all = stats(15)
-        let visible = DiscoveryStatsView.visibleLocalities(all, showAll: false)
-        XCTAssertEqual(visible.count, DiscoveryStatsView.localityRowLimit)
+        let visible = LocalityRowList.visibleRows(all, showAll: false)
+        XCTAssertEqual(visible.count, LocalityRowList.rowLimit)
         XCTAssertEqual(visible.map(\.name),
-                       Array(all.prefix(DiscoveryStatsView.localityRowLimit)).map(\.name))
+                       Array(all.prefix(LocalityRowList.rowLimit)).map(\.name))
     }
 
     func testByLocationListShowsEveryRowWhenExpanded() {
         let all = stats(15)
-        let visible = DiscoveryStatsView.visibleLocalities(all, showAll: true)
+        let visible = LocalityRowList.visibleRows(all, showAll: true)
         XCTAssertEqual(visible.count, all.count)
         XCTAssertEqual(visible.map(\.name), all.map(\.name))
     }
 
     func testShortByLocationListIsNotCut() {
         let all = stats(4)
-        XCTAssertEqual(DiscoveryStatsView.visibleLocalities(all, showAll: false).map(\.name),
+        XCTAssertEqual(LocalityRowList.visibleRows(all, showAll: false).map(\.name),
                        all.map(\.name))
     }
 
     func testEmptyByLocationListStaysEmpty() {
-        XCTAssertTrue(DiscoveryStatsView.visibleLocalities([], showAll: false).isEmpty)
-        XCTAssertTrue(DiscoveryStatsView.visibleLocalities([], showAll: true).isEmpty)
+        XCTAssertTrue(LocalityRowList.visibleRows([], showAll: false).isEmpty)
+        XCTAssertTrue(LocalityRowList.visibleRows([], showAll: true).isEmpty)
     }
 
     func testShowMoreButtonAppearsOnlyPastRowLimit() {
-        XCTAssertFalse(DiscoveryStatsView.needsShowMoreButton([]))
-        XCTAssertFalse(DiscoveryStatsView.needsShowMoreButton(
-            stats(DiscoveryStatsView.localityRowLimit)))
-        XCTAssertTrue(DiscoveryStatsView.needsShowMoreButton(
-            stats(DiscoveryStatsView.localityRowLimit + 1)))
+        XCTAssertFalse(LocalityRowList.needsShowMoreButton([]))
+        XCTAssertFalse(LocalityRowList.needsShowMoreButton(
+            stats(LocalityRowList.rowLimit)))
+        XCTAssertTrue(LocalityRowList.needsShowMoreButton(
+            stats(LocalityRowList.rowLimit + 1)))
+    }
+
+    func testButtonTitleCountsHiddenRows() {
+        XCTAssertEqual(LocalityRowList.buttonTitle(rowCount: LocalityRowList.rowLimit + 5, showAll: false),
+                       "Show 5 More")
+        XCTAssertEqual(LocalityRowList.buttonTitle(rowCount: LocalityRowList.rowLimit + 5, showAll: true),
+                       "Show Less")
     }
 }
