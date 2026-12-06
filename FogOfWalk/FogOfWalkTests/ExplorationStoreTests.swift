@@ -1157,6 +1157,75 @@ final class ExplorationStoreTests: XCTestCase {
         }
     }
 
+    func testReloadHighlightUsingSettingsFollowsTheModeAndRange() async {
+        await MainActor.run {
+            let store = ExplorationStore(container: makeInMemoryContainer())
+            store.configure()
+            let cell = CellID(x: 1, y: 1)
+            store.addCell(cell)
+
+            let settings = GridSettings(defaults: nil)
+            settings.todayHighlight = .off
+            store.reloadHighlight(using: settings)
+            XCTAssertTrue(store.recentCellsCache.isEmpty)
+
+            for mode in [TodayHighlight.newToday, .walkedToday] {
+                for range in HighlightRange.allCases {
+                    settings.todayHighlight = mode
+                    settings.highlightRange = range
+                    store.reloadHighlight(using: settings)
+                    XCTAssertEqual(store.recentCellsCache, [cell], "\(mode) over \(range)")
+                }
+            }
+        }
+    }
+
+    func testImportAndReplacementKeepTheWindowLengthAcrossTheNextRollover() async throws {
+        try await MainActor.run {
+            let store = ExplorationStore(container: makeInMemoryContainer())
+            let calendar = Calendar.current
+            let day1 = calendar.startOfDay(for: Date(timeIntervalSince1970: 1_000_000))
+            func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: day1)! }
+            let kept = CellID(x: 1, y: 1)
+            store.nowProvider = { day(10) }
+            store.configure()
+            store.addCell(kept)
+            store.loadRecentCells(since: day(4), basis: .lastVisited, days: 7)
+
+            _ = try store.addCells([BackupVisitedCell(cellX: 9, cellY: 9, cellSizeMeters: kCellSizeMeters,
+                                                      firstVisited: day(0), locality: nil)])
+            store.reloadAfterReplacement()
+
+            // Day 12's seven-day window starts on day 6, so the day-10 visit is still in it.
+            store.nowProvider = { day(12) }
+            store.refreshForDayChangeIfNeeded()
+            XCTAssertEqual(store.recentCellsCache, [kept],
+                           "an import or replacement must not shrink the window to today")
+        }
+    }
+
+    func testRepeatVisitJoinsAMultiDayVisitedWindowButNotADiscoveredOne() async {
+        await MainActor.run {
+            let store = ExplorationStore(container: makeInMemoryContainer())
+            let calendar = Calendar.current
+            let day1 = calendar.startOfDay(for: Date(timeIntervalSince1970: 1_000_000))
+            func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: day1)! }
+            let cell = CellID(x: 1, y: 1)
+            store.nowProvider = { day(0) }
+            store.configure()
+            store.addCell(cell)
+            store.nowProvider = { day(20) }
+            store.refreshForDayChangeIfNeeded()
+
+            store.loadRecentCells(since: day(14), basis: .firstVisited, days: 7)
+            store.addCell(cell)
+            XCTAssertTrue(store.recentCellsCache.isEmpty, "discovered ignores a repeat visit")
+
+            store.loadRecentCells(since: day(14), basis: .lastVisited, days: 7)
+            XCTAssertEqual(store.recentCellsCache, [cell], "visited includes the repeat visit")
+        }
+    }
+
     func testAddCellsThrowsOnSaveFailure() async throws {
         try await MainActor.run {
             let store = ExplorationStore(container: makeReadOnlyInMemoryContainer())

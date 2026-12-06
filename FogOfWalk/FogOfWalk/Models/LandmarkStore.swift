@@ -11,7 +11,7 @@ final class LandmarkStore {
 
     /// All landmarks (discovered + undiscovered) for overlay rendering.
     private(set) var allLandmarks: [Landmark] = []
-    /// Count of discovered landmarks for HUD display.
+    /// Count of discovered landmarks, shown in Settings and Discovery Stats.
     private(set) var totalDiscovered: Int = 0
     /// Includes count-neutral edits and reloads, not just insertions and discoveries.
     private(set) var renderGeneration: UInt64 = 0

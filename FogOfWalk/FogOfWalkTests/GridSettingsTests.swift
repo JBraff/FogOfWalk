@@ -73,6 +73,14 @@ final class GridSettingsTests: XCTestCase {
         }
     }
 
+    func testUnknownStoredRangeFallsBackToToday() async {
+        await MainActor.run {
+            let defaults = makeDefaults()
+            defaults.set("fortnight", forKey: "com.fogofwalk.highlightRange")
+            XCTAssertEqual(GridSettings(defaults: defaults).highlightRange, .today)
+        }
+    }
+
     func testHighlightRangeCoversTodayWeekAndMonthLikeTheStatsScreen() async {
         await MainActor.run {
             var calendar = Calendar(identifier: .gregorian)

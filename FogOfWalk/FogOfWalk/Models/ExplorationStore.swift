@@ -288,13 +288,23 @@ final class ExplorationStore {
         loadRecentCells(since: highlightCutoff, basis: highlightBasis, days: highlightDays)
     }
 
+    /// Loads the highlight the settings describe. Call it right after changing the mode or
+    /// range, so the count and the map never show the previous window under the new label.
+    func reloadHighlight(using settings: GridSettings) {
+        loadRecentCells(since: settings.highlightCutoffDate,
+                        basis: settings.todayHighlight.basis,
+                        days: settings.highlightRange.days)
+    }
+
     private static func cutoff(daysEndingToday days: Int, today: Date) -> Date {
         Calendar.current.date(byAdding: .day, value: -(days - 1), to: today) ?? today
     }
 
     /// Populates `recentCellsCache` with cells whose `basis` date is on or after `cutoffDate`.
     /// Pass nil (for `.off`) to clear the cache. `days` is how many days, counting today, the
-    /// cutoff reaches back, so the day rollover can keep the window's length.
+    /// cutoff reaches back, so the day rollover can keep the window's length. A multi-day
+    /// cutoff without `days` shrinks to today at the next rollover; prefer
+    /// `reloadHighlight(using:)`.
     func loadRecentCells(since cutoffDate: Date?, basis: HighlightBasis = .firstVisited,
                          days: Int = 1) {
         guard let cutoff = cutoffDate else {

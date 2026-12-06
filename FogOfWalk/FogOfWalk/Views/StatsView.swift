@@ -11,16 +11,19 @@ struct StatsView: View {
         HStack(spacing: 16) {
             Button {
                 gridSettings.todayHighlight = gridSettings.todayHighlight.flipped
+                store.reloadHighlight(using: gridSettings)
             } label: {
-                Text(countText)
-                    .font(.headline)
-                    .foregroundStyle(gridSettings.todayHighlight == .off ? Color.primary : highlightColor)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                if gridSettings.todayHighlight != .off {
-                    Image(systemName: "arrow.left.arrow.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(highlightColor)
+                HStack(spacing: 6) {
+                    Text(countText)
+                        .font(.headline)
+                        .foregroundStyle(gridSettings.todayHighlight == .off ? Color.primary : highlightColor)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    if gridSettings.todayHighlight != .off {
+                        Image(systemName: "arrow.left.arrow.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(highlightColor)
+                    }
                 }
             }
             .buttonStyle(.plain)
@@ -64,13 +67,22 @@ struct StatsView: View {
 
     private var rangeMenu: some View {
         Menu {
-            Picker("Range", selection: Bindable(gridSettings).highlightRange) {
+            Picker("Range", selection: Binding(
+                get: { gridSettings.highlightRange },
+                set: {
+                    gridSettings.highlightRange = $0
+                    store.reloadHighlight(using: gridSettings)
+                }
+            )) {
                 ForEach(HighlightRange.allCases) { range in
                     Text(range.title).tag(range)
                 }
             }
             Divider()
-            Button("Highlight Off") { gridSettings.todayHighlight = .off }
+            Button("Highlight Off") {
+                gridSettings.todayHighlight = .off
+                store.reloadHighlight(using: gridSettings)
+            }
         } label: {
             HStack(spacing: 4) {
                 Text(gridSettings.highlightRange.title)
