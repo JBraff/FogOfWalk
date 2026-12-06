@@ -54,7 +54,7 @@ FogOfWalk/
       LandmarkDetailView.swift       # Sheet for a tapped discovered pin
       StatsView.swift                # Bottom HUD: "N discovered/visited" (tap flips) with a range menu (Today, 7 days, 30 days, Highlight Off), Paused, buttons
       DiscoveryStatsView.swift       # Stats sheet (Swift Charts)
-      SettingsView.swift             # Fog style picker; backup export/import; Study-only "Location Study" section
+      SettingsView.swift             # Fog style picker, Show Landmarks and Boost Visited Areas switches; backup export/import; Study-only "Location Study" section
       LocationPermissionBanner.swift # Banner for denied location or While Using → Always upgrade
   FogOfWalkTests/                    # XCTest unit tests: roughly one <Type>Tests.swift per production type, plus
                                      # FogOfWalkTests.swift (GridMath) and StudyTrackingControlTests.swift (Study OFF)
@@ -322,8 +322,12 @@ Generation advances on landmark context changes and cache reloads.
   and `LIMIT 500` caps the merged result.
   Visible and buffered pin selection use wrapped longitude deltas so the returned
   landmarks on the far side remain eligible for display.
-- `showLandmarks` is **off by default**. Discovery always runs, and only pin display is gated
-  (`Coordinator.refreshLandmarks`). Check the toggle before suspecting a discovery bug.
+- `showLandmarks` is **off by default**, switched in Settings (Show Landmarks). Discovery always runs,
+  and only pin display is gated (`Coordinator.refreshLandmarks`). Check the toggle before suspecting
+  a discovery bug.
+- **Wording:** in the UI, "discovered" means a cell first visited (the map's discovered/visited switch,
+  Discovery Stats), and landmarks are "found". The code keeps `discovered` for landmarks
+  (`isDiscovered`, `totalDiscovered`, `restoreDiscovered`), so don't rename those when editing UI text.
 - If `landmarks.sqlite` is missing or unreadable, `LandmarkSearchService.bundledSource()` logs one
   line and falls back to `EmptyLandmarkSource`; landmarks then silently do nothing.
 
