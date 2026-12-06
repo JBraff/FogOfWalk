@@ -39,6 +39,9 @@ final class ExplorationStore {
     private var isHighlightActive = false
     private var highlightCutoff: Date?
     private var highlightBasis: HighlightBasis = .firstVisited
+    /// Days the active highlight covers, counting today. The day rollover moves the cutoff
+    /// forward by keeping this length.
+    private var highlightDays = 1
 
     /// Injectable clock, required to test day-rollover behavior deterministically.
     var nowProvider: () -> Date = { Date() }
@@ -271,7 +274,8 @@ final class ExplorationStore {
         walkedTodayCache  = fetchWalkedCells(since: today)
         cacheDay          = today
         if isHighlightActive {
-            loadRecentCells(since: today, basis: highlightBasis)
+            loadRecentCells(since: Self.cutoff(daysEndingToday: highlightDays, today: today),
+                            basis: highlightBasis, days: highlightDays)
         }
         return true
     }
@@ -281,12 +285,28 @@ final class ExplorationStore {
     /// Also invalidates fog snapshots for count-neutral replacements with highlighting off.
     func reloadAfterReplacement() {
         reloadCache()
-        loadRecentCells(since: highlightCutoff, basis: highlightBasis)
+        loadRecentCells(since: highlightCutoff, basis: highlightBasis, days: highlightDays)
+    }
+
+    /// Loads the highlight the settings describe. Call it right after changing the mode or
+    /// range, so the count and the map never show the previous window under the new label.
+    func reloadHighlight(using settings: GridSettings) {
+        loadRecentCells(since: settings.highlightCutoffDate,
+                        basis: settings.todayHighlight.basis,
+                        days: settings.highlightRange.days)
+    }
+
+    private static func cutoff(daysEndingToday days: Int, today: Date) -> Date {
+        Calendar.current.date(byAdding: .day, value: -(days - 1), to: today) ?? today
     }
 
     /// Populates `recentCellsCache` with cells whose `basis` date is on or after `cutoffDate`.
-    /// Pass nil (for `.off`) to clear the cache.
-    func loadRecentCells(since cutoffDate: Date?, basis: HighlightBasis = .firstVisited) {
+    /// Pass nil (for `.off`) to clear the cache. `days` is how many days, counting today, the
+    /// cutoff reaches back, so the day rollover can keep the window's length. A multi-day
+    /// cutoff without `days` shrinks to today at the next rollover; prefer
+    /// `reloadHighlight(using:)`.
+    func loadRecentCells(since cutoffDate: Date?, basis: HighlightBasis = .firstVisited,
+                         days: Int = 1) {
         guard let cutoff = cutoffDate else {
             recentCellsCache = []
             isHighlightActive = false
@@ -307,6 +327,7 @@ final class ExplorationStore {
             isHighlightActive = true
             highlightCutoff = cutoff
             highlightBasis = basis
+            highlightDays = days
             recentCellsGeneration &+= 1
         } catch {
             print("ExplorationStore: recent cells load failed: \(error)")
@@ -473,7 +494,7 @@ final class ExplorationStore {
 
         reloadCache()
         if let highlightCutoff {
-            loadRecentCells(since: highlightCutoff, basis: highlightBasis)
+            loadRecentCells(since: highlightCutoff, basis: highlightBasis, days: highlightDays)
         }
         return addedCount
     }

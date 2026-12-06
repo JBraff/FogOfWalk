@@ -51,12 +51,12 @@ struct LandmarkDetailView: View {
                 // Details
                 VStack(spacing: 12) {
                     if landmark.isDiscovered, let date = landmark.firstDiscovered {
-                        LabeledContent("Discovered") {
+                        LabeledContent("Found") {
                             Text(date.formatted(date: .abbreviated, time: .shortened))
                         }
                     } else {
                         LabeledContent("Status") {
-                            Text("Not yet discovered")
+                            Text("Not yet found")
                                 .foregroundStyle(.secondary)
                         }
                     }

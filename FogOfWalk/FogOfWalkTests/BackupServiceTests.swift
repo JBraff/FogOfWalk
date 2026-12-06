@@ -611,9 +611,9 @@ final class BackupServiceTests: XCTestCase {
             ], landmarks: [BackupLandmark(identifier: "Q42", firstDiscovered: Date())])
             try BackupService.replace(payload, into: store, landmarkStore: landmarks, landmarkSource: EmptyLandmarkSource())
             XCTAssertEqual(SettingsView.replacementSummary(cells: store.totalVisitedCount, landmarks: landmarks.totalDiscovered),
-                           "Replaced history with 1 cell and 1 discovered landmark.")
+                           "Replaced history with 1 cell and 1 found landmark.")
             XCTAssertEqual(SettingsView.replacementSummary(cells: 0, landmarks: 2),
-                           "Replaced history with 0 cells and 2 discovered landmarks.")
+                           "Replaced history with 0 cells and 2 found landmarks.")
         }
     }
 

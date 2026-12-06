@@ -58,7 +58,7 @@ which draws the overlay on MapKit's background rendering threads.
   UserDefaults; isolated fixtures can select memory-only settings.
 - `BackupService` performs manual, versioned export/import of exploration and discovery
   state. Settings offers Merge, preserving existing history, or Replace with a second
-  destructive confirmation. Replace writes the file's cells, labels and discovered landmarks
+  destructive confirmation. Replace writes the file's cells, labels and found landmarks
   in a single Core Data save; decode, resolution or save failures leave history unchanged.
   Missing visit/discovery dates use the same defaults as Merge. The normal launch sweep can
   rediscover omitted landmarks near retained cells; replacement does not suppress later discovery.

@@ -17,8 +17,8 @@ final class BackupImportInteractionTests: XCTestCase {
         let confirmation = app.alerts["Replace Existing Data?"]
         XCTAssertTrue(confirmation.waitForExistence(timeout: 3))
         XCTAssertTrue(confirmation.staticTexts.containing(
-            NSPredicate(format: "label CONTAINS %@", "may be rediscovered on a later launch")
-        ).firstMatch.exists, "The confirmation must explain later landmark rediscovery")
+            NSPredicate(format: "label CONTAINS %@", "may be found again on a later launch")
+        ).firstMatch.exists, "The confirmation must explain that landmarks may be found again later")
         XCTAssertEqual(result.label, "No import", "Choosing Replace must not import before confirmation")
         confirmation.buttons["Cancel"].tap()
         XCTAssertEqual(result.label, "No import")

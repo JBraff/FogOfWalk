@@ -97,11 +97,7 @@ struct ContentView: View {
         }
         .onAppear {
             store.configure()
-            store.loadRecentCells(since: gridSettings.highlightCutoffDate,
-                                  basis: gridSettings.todayHighlight.basis)
-        }
-        .onChange(of: gridSettings.todayHighlight) { _, mode in
-            store.loadRecentCells(since: gridSettings.highlightCutoffDate, basis: mode.basis)
+            store.reloadHighlight(using: gridSettings)
         }
         // Best-effort day-rollover triggers for a user actively watching the app as
         // midnight passes. Each loop never returns, so each needs its own .task —

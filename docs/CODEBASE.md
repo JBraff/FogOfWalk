@@ -28,7 +28,7 @@ FogOfWalk/
       Landmark+CoreData.swift        # identifier (Wikidata QID), name, category, lat/lon, radius, dates
       WikidataLandmark.swift         # Value type read from landmarks.sqlite
       CellSnapshot.swift             # Immutable row-bucketed cell sets, read by the renderer off-main
-      GridSettings.swift             # todayHighlight (off/new/visited), showLandmarks, fogStyle, showLocationMarker, boostVisitedAreas (UserDefaults-backed)
+      GridSettings.swift             # todayHighlight (off/discovered/visited), highlightRange (today/7/30 days), showLandmarks, fogStyle, showLocationMarker, boostVisitedAreas (UserDefaults-backed)
       LocalityGeocoder.swift         # Reverse-geocodes cells → locality/state/country (CLGeocoder)
       DiscoveryStatsModel.swift      # Stats sheet model: counts, streaks, locality/state/country lists
       USState.swift                  # 50-state normalization for the States list
@@ -52,7 +52,7 @@ FogOfWalk/
       LandmarkAnnotationView.swift   # Lightweight annotations + reusable fixed-size discovered pins / inert "?" hints
       LandmarkInteractionFixture.swift # Debug-only in-memory map for XCUITest gestures
       LandmarkDetailView.swift       # Sheet for a tapped discovered pin
-      StatsView.swift                # Bottom HUD: "N new/visited today" (cycles highlight), landmark count, Paused, buttons
+      StatsView.swift                # Bottom HUD: "N discovered/visited" (tap flips) with a range menu (Today, 7 days, 30 days, Highlight Off), Paused, buttons
       DiscoveryStatsView.swift       # Stats sheet (Swift Charts)
       SettingsView.swift             # Fog style picker; backup export/import; Study-only "Location Study" section
       LocationPermissionBanner.swift # Banner for denied location or While Using → Always upgrade
@@ -142,7 +142,7 @@ Six `@MainActor @Observable` objects are created in `AppServices.init` during
 | Type | Role |
 |------|------|
 | `ExplorationStore` | Source of truth for visited cells, today/total counts, highlight cache; wraps Core Data |
-| `GridSettings` | `todayHighlight` (cells new today, visited today, or off), `showLandmarks` (pin display) and `fogStyle` (Original, Trail or Spotlight; Original is the default), `showLocationMarker` (blue dot display; on by default), `boostVisitedAreas` (larger minimum cell size when zoomed out; on by default) |
+| `GridSettings` | `todayHighlight` (cells discovered, cells visited, or off) with `highlightRange` (Today, 7 days or 30 days, counting today, as on the Stats screen), `showLandmarks` (pin display) and `fogStyle` (Original, Trail or Spotlight; Original is the default), `showLocationMarker` (blue dot display; on by default), `boostVisitedAreas` (larger minimum cell size when zoomed out; on by default) |
 | `LocationService` | Permission, tracking, Study source/OFF control; exposes `onLocationUpdate` |
 | `LocalityGeocoder` | Background reverse-geocoding queue for new and untagged cells |
 | `LandmarkStore` | Landmark rows and discovery state; owns the Wikidata migration |
@@ -197,8 +197,8 @@ runs on MapKit's background tile threads and reads its `CellSnapshot` and `FogAp
 2. Punch a soft radial-gradient hole per visited cell using `.destinationOut`. The hole is
    solid to 70% of its radius, then fades to clear, and is drawn without
    `.drawsAfterEndLocation`, so its cost is bounded by the hole.
-3. Draw a gold tint over `recentCells`: cells first visited today, or every cell walked today,
-   following `todayHighlight`.
+3. Draw a gold tint over `recentCells`: cells first visited (discovered) in the range, or every
+   cell visited in it, following `todayHighlight` and `highlightRange`.
 
 Hole radius is 0.9 × the projected cell size, floored at `kMinCellScreenPoints` (3 pt) ÷
 `zoomScale`, so **visited cells stay visible at every zoom level, including world zoom**. The
@@ -225,10 +225,11 @@ edge and whole cities vanish at one zoom level (`testZoomedOutTileReadsCellsNear
    grows with the cell size, capped; none when cells are tiny), and clear the fog through it
    with `clip(to:mask:)` and `.destinationOut`. The cost follows the tile size and the cells in
    it rather than one gradient per cell, so dense zoomed-out tiles are cheaper than Original.
-3. Spotlight, while the highlight is on, clears earlier walks only partly
-   (`spotlightClearing`) and then clears today's cells fully. With the highlight off it shows
+3. Spotlight, while the highlight is on, clears cells outside the highlight only partly
+   (`spotlightClearing`) and then clears the highlighted cells fully. With the highlight off it shows
    every visited cell clear.
-4. Trail strokes a cased curve through today's cells, 2.5 to 7 pt wide on screen. `TrailPath`
+4. Trail strokes a cased curve through the highlighted cells (every cell in the range, so a 7- or
+   30-day range draws a network of the routes walked), 2.5 to 7 pt wide on screen. `TrailPath`
    links neighbouring cells (diagonals only when no orthogonal cell links them), joins two loose
    ends at most one missing cell apart when each is the other's nearest (decided from nearby
    cells alone, so tiles agree) so a skipped location sample leaves no hole, splits the
