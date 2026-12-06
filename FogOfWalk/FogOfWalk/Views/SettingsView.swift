@@ -31,12 +31,14 @@ struct SettingsView: View {
                         }
                     }
                     .accessibilityIdentifier("fogStyle")
+                    Toggle("Show Landmarks", isOn: Bindable(gridSettings).showLandmarks)
+                        .accessibilityIdentifier("showLandmarks")
                     Toggle("Boost Visited Areas", isOn: Bindable(gridSettings).boostVisitedAreas)
                         .accessibilityIdentifier("boostVisitedAreas")
                 } header: {
                     Text("Map")
                 } footer: {
-                    Text("Trail draws a line through the squares you visited today. Spotlight leaves only today\u{2019}s squares fully clear. Tap the today count on the map to switch between new and visited squares. Boost Visited Areas draws visited squares larger when you zoom far out, so they stand out across a whole continent.")
+                    Text("Trail draws a line through the squares in the highlight, and Spotlight leaves them fully clear. On the map, tap the count to switch between discovered and visited squares, and use the range menu to pick Today, 7 days or 30 days. Show Landmarks puts the famous places you have found on the map. Boost Visited Areas draws visited squares larger when you zoom far out, so they stand out across a whole continent.")
                 }
 
                 Section {
@@ -52,7 +54,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Backup")
                 } footer: {
-                    Text("Export your exploration history and discovered landmarks to a file you control. Import can merge a backup with your history or replace it with the file's contents.")
+                    Text("Export your exploration history and found landmarks to a file you control. Import can merge a backup with your history or replace it with the file's contents.")
                 }
 
                 if pendingImport != nil {
@@ -216,7 +218,7 @@ struct SettingsView: View {
 
     static func replacementSummary(cells: Int, landmarks: Int) -> String {
         "Replaced history with \(cells) cell\(cells == 1 ? "" : "s") and "
-            + "\(landmarks) discovered landmark\(landmarks == 1 ? "" : "s")."
+            + "\(landmarks) found landmark\(landmarks == 1 ? "" : "s")."
     }
 
     private func queryMotionHistory() {
@@ -252,13 +254,13 @@ struct BackupImportControls: View {
         } header: {
             Text("Ready to Import")
         } footer: {
-            Text("Merge keeps your existing history. Replace uses only the cells and discovered landmarks in this file. Landmarks near retained visited cells may be rediscovered on a later launch.")
+            Text("Merge keeps your existing history. Replace uses only the cells and found landmarks in this file. Landmarks near retained visited cells may be found again on a later launch.")
         }
         .alert("Replace Existing Data?", isPresented: $showReplaceConfirmation) {
             Button("Replace", role: .destructive, action: onReplace)
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("All existing map squares, their labels, and discovered landmarks will be replaced by this backup. Anything missing from the file will be removed. Landmarks near retained visited cells may be rediscovered on a later launch. Export a backup first if you want to keep your current history.")
+            Text("All existing map squares, their labels, and found landmarks will be replaced by this backup. Anything missing from the file will be removed. Landmarks near retained visited cells may be found again on a later launch. Export a backup first if you want to keep your current history.")
         }
     }
 }

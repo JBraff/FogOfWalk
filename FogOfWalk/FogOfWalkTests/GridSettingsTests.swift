@@ -35,30 +35,67 @@ final class GridSettingsTests: XCTestCase {
         }
     }
 
-    func testTapCyclesOffNewWalked() async {
+    func testTapFlipsBetweenDiscoveredAndVisited() async {
         await MainActor.run {
-            XCTAssertEqual(TodayHighlight.off.next, .newToday)
-            XCTAssertEqual(TodayHighlight.newToday.next, .walkedToday)
-            XCTAssertEqual(TodayHighlight.walkedToday.next, .off)
+            XCTAssertEqual(TodayHighlight.off.flipped, .newToday)
+            XCTAssertEqual(TodayHighlight.newToday.flipped, .walkedToday)
+            XCTAssertEqual(TodayHighlight.walkedToday.flipped, .newToday)
             XCTAssertEqual(TodayHighlight.newToday.basis, .firstVisited)
             XCTAssertEqual(TodayHighlight.walkedToday.basis, .lastVisited)
         }
     }
 
-    func testTodayCountUsesTravelNeutralWording() async {
+    func testCountUsesTravelNeutralWording() async {
         await MainActor.run {
-            XCTAssertEqual(TodayHighlight.off.countText(newToday: 3, visitedToday: 7), "3 new today")
-            XCTAssertEqual(TodayHighlight.newToday.countText(newToday: 3, visitedToday: 7), "3 new today")
-            XCTAssertEqual(TodayHighlight.walkedToday.countText(newToday: 3, visitedToday: 7),
-                           "7 visited today")
-            XCTAssertEqual(TodayHighlight.newToday.accessibilityLabel(newToday: 3, visitedToday: 7),
-                           "Highlighting 3 new today. Tap to highlight every area visited today.")
-            XCTAssertEqual(TodayHighlight.walkedToday.accessibilityLabel(newToday: 3, visitedToday: 7),
-                           "Highlighting 7 visited today. Tap to turn off.")
+            XCTAssertEqual(TodayHighlight.off.countText(count: 3), "3 discovered today")
+            XCTAssertEqual(TodayHighlight.newToday.countText(count: 3), "3 discovered")
+            XCTAssertEqual(TodayHighlight.walkedToday.countText(count: 7), "7 visited")
+            XCTAssertEqual(TodayHighlight.newToday.accessibilityLabel(count: 3, range: .week),
+                           "Highlighting 3 discovered in the last 7 days. Tap to highlight visited areas instead.")
+            XCTAssertEqual(TodayHighlight.walkedToday.accessibilityLabel(count: 7, range: .today),
+                           "Highlighting 7 visited today. Tap to highlight discovered areas instead.")
             for mode in [TodayHighlight.off, .newToday, .walkedToday] {
-                let label = mode.accessibilityLabel(newToday: 3, visitedToday: 7)
-                XCTAssertFalse(label.lowercased().contains("walk"), label)
+                for range in HighlightRange.allCases {
+                    let label = mode.accessibilityLabel(count: 3, range: range)
+                    XCTAssertFalse(label.lowercased().contains("walk"), label)
+                }
             }
+        }
+    }
+
+    func testHighlightRangeDefaultsToTodayAndPersists() async {
+        await MainActor.run {
+            let defaults = makeDefaults()
+            let settings = GridSettings(defaults: defaults)
+            XCTAssertEqual(settings.highlightRange, .today)
+            settings.highlightRange = .month
+            XCTAssertEqual(GridSettings(defaults: defaults).highlightRange, .month)
+        }
+    }
+
+    func testHighlightRangeCoversTodayWeekAndMonthLikeTheStatsScreen() async {
+        await MainActor.run {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(identifier: "UTC")!
+            let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 5, hour: 15))!
+            func day(_ d: Int, _ m: Int = 12) -> Date {
+                calendar.date(from: DateComponents(year: 2026, month: m, day: d))!
+            }
+            XCTAssertEqual(HighlightRange.allCases.map(\.days), [1, 7, 30])
+            XCTAssertEqual(HighlightRange.today.cutoffDate(now: now, calendar: calendar), day(5))
+            XCTAssertEqual(HighlightRange.week.cutoffDate(now: now, calendar: calendar), day(29, 11))
+            XCTAssertEqual(HighlightRange.month.cutoffDate(now: now, calendar: calendar), day(6, 11))
+        }
+    }
+
+    func testCutoffFollowsTheRangeAndIsNilWhenOff() async {
+        await MainActor.run {
+            let settings = GridSettings(defaults: makeDefaults())
+            settings.todayHighlight = .walkedToday
+            settings.highlightRange = .week
+            XCTAssertEqual(settings.highlightCutoffDate, HighlightRange.week.cutoffDate())
+            settings.todayHighlight = .off
+            XCTAssertNil(settings.highlightCutoffDate)
         }
     }
 

@@ -1,40 +1,84 @@
 import Foundation
 import Observation
 
-/// What the gold today overlay shows. Tapping the today count cycles through the cases.
+/// How far back the gold highlight reaches. The map's range menu chooses it.
+enum HighlightRange: String, CaseIterable, Identifiable {
+    case today
+    case week
+    case month
+
+    var id: Self { self }
+
+    /// Days covered, counting today. Matches the Stats screen: the month contains the week.
+    var days: Int {
+        switch self {
+        case .today: 1
+        case .week:  7
+        case .month: 30
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .today: "Today"
+        case .week:  "7 days"
+        case .month: "30 days"
+        }
+    }
+
+    /// For spoken labels: "Highlighting 12 visited, today."
+    var phrase: String {
+        switch self {
+        case .today: "today"
+        case .week:  "in the last 7 days"
+        case .month: "in the last 30 days"
+        }
+    }
+
+    /// Start of the first covered day.
+    func cutoffDate(now: Date = Date(), calendar: Calendar = .current) -> Date {
+        let startOfToday = calendar.startOfDay(for: now)
+        return calendar.date(byAdding: .day, value: -(days - 1), to: startOfToday) ?? startOfToday
+    }
+}
+
+/// What the gold overlay shows within the chosen `HighlightRange`. Tapping the count flips
+/// between the two on cases; the range menu turns it off. The case names and raw values
+/// predate the range and are persisted, so they keep "today" in them.
 enum TodayHighlight: String {
     case off
-    /// Cells first visited today.
+    /// Cells discovered (first visited) in the range.
     case newToday
-    /// Every cell visited today, including cells first visited on an earlier day. The case
-    /// keeps its original name because its raw value is persisted.
+    /// Every cell visited in the range, including cells first visited on an earlier day.
     case walkedToday
 
-    var next: TodayHighlight {
-        switch self {
-        case .off:         .newToday
-        case .newToday:    .walkedToday
-        case .walkedToday: .off
-        }
+    /// What tapping the count does: from off it turns on discovered, otherwise it swaps.
+    var flipped: TodayHighlight {
+        self == .newToday ? .walkedToday : .newToday
     }
 
     var basis: HighlightBasis {
         self == .walkedToday ? .lastVisited : .firstVisited
     }
 
-    /// The map's today count. Wording is travel-neutral: visits count by any means of travel.
-    func countText(newToday: Int, visitedToday: Int) -> String {
-        self == .walkedToday ? "\(visitedToday) visited today" : "\(newToday) new today"
+    /// The map's count. Wording is travel-neutral: visits count by any means of travel. While
+    /// the highlight is off the count is today's discoveries, as before.
+    func countText(count: Int) -> String {
+        switch self {
+        case .off:         "\(count) discovered today"
+        case .newToday:    "\(count) discovered"
+        case .walkedToday: "\(count) visited"
+        }
     }
 
-    func accessibilityLabel(newToday: Int, visitedToday: Int) -> String {
+    func accessibilityLabel(count: Int, range: HighlightRange) -> String {
         switch self {
         case .off:
-            "\(newToday) new today. Tap to highlight new areas."
+            "\(count) discovered today. Tap to highlight discovered areas."
         case .newToday:
-            "Highlighting \(newToday) new today. Tap to highlight every area visited today."
+            "Highlighting \(count) discovered \(range.phrase). Tap to highlight visited areas instead."
         case .walkedToday:
-            "Highlighting \(visitedToday) visited today. Tap to turn off."
+            "Highlighting \(count) visited \(range.phrase). Tap to highlight discovered areas instead."
         }
     }
 }
@@ -70,6 +114,12 @@ final class GridSettings {
         }
     }
 
+    var highlightRange: HighlightRange {
+        didSet {
+            defaults?.set(highlightRange.rawValue, forKey: Keys.highlightRange)
+        }
+    }
+
     var showLandmarks: Bool {
         didSet {
             defaults?.set(showLandmarks, forKey: Keys.showLandmarks)
@@ -100,6 +150,7 @@ final class GridSettings {
 
     private enum Keys {
         static let todayHighlight = "com.fogofwalk.todayHighlight"
+        static let highlightRange = "com.fogofwalk.highlightRange"
         /// The earlier on/off setting, read once when `todayHighlight` is unset.
         static let legacyHighlightToday = "com.fogofwalk.highlightToday"
         static let showLandmarks  = "com.fogofwalk.showLandmarks"
@@ -109,9 +160,10 @@ final class GridSettings {
         static let boostVisitedAreas = "com.fogofwalk.boostVisitedAreas.v2"
     }
 
-    /// The cutoff date for highlighting — start of today when active, nil when off.
+    /// The cutoff date for highlighting: the start of the range's first day when active, nil
+    /// when off.
     var highlightCutoffDate: Date? {
-        todayHighlight == .off ? nil : Calendar.current.startOfDay(for: Date())
+        todayHighlight == .off ? nil : highlightRange.cutoffDate()
     }
 
     /// Passing nil keeps settings in memory, for isolated fixtures.
@@ -123,6 +175,7 @@ final class GridSettings {
         } else {
             todayHighlight = defaults?.bool(forKey: Keys.legacyHighlightToday) == true ? .newToday : .off
         }
+        highlightRange = defaults?.string(forKey: Keys.highlightRange).flatMap(HighlightRange.init(rawValue:)) ?? .today
         showLandmarks  = defaults?.bool(forKey: Keys.showLandmarks) ?? false
         fogStyle       = defaults?.string(forKey: Keys.fogStyle).flatMap(FogStyle.init(rawValue:)) ?? .original
         showLocationMarker = defaults?.object(forKey: Keys.showLocationMarker) as? Bool ?? true

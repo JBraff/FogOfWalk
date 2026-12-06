@@ -2,7 +2,6 @@ import SwiftUI
 
 struct StatsView: View {
     @Environment(ExplorationStore.self)  private var store
-    @Environment(LandmarkStore.self)     private var landmarkStore
     @Environment(LocationService.self)   private var locationService
     @Environment(GridSettings.self)      private var gridSettings
     @Binding var showStats: Bool
@@ -11,28 +10,25 @@ struct StatsView: View {
     var body: some View {
         HStack(spacing: 16) {
             Button {
-                gridSettings.todayHighlight = gridSettings.todayHighlight.next
+                gridSettings.todayHighlight = gridSettings.todayHighlight.flipped
             } label: {
-                Text(todayText)
+                Text(countText)
                     .font(.headline)
                     .foregroundStyle(gridSettings.todayHighlight == .off ? Color.primary : highlightColor)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                if gridSettings.todayHighlight != .off {
+                    Image(systemName: "arrow.left.arrow.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(highlightColor)
+                }
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(todayAccessibilityLabel)
+            .accessibilityLabel(countAccessibilityLabel)
+            .accessibilityIdentifier("highlightCount")
 
-            if landmarkStore.totalDiscovered > 0 {
-                Button {
-                    gridSettings.showLandmarks.toggle()
-                } label: {
-                    Label("\(landmarkStore.totalDiscovered)",
-                          systemImage: gridSettings.showLandmarks ? "star.fill" : "star")
-                        .font(.subheadline)
-                        .foregroundStyle(gridSettings.showLandmarks ? Color.yellow : Color.secondary)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(gridSettings.showLandmarks
-                    ? "Showing landmarks. Tap to hide."
-                    : "\(landmarkStore.totalDiscovered) discovered. Tap to show landmarks on the map.")
+            if gridSettings.todayHighlight != .off {
+                rangeMenu
             }
 
             Spacer()
@@ -66,13 +62,42 @@ struct StatsView: View {
         gridSettings.fogStyle == .trail ? Color(SoftFogRenderer.trailColor) : Color.yellow
     }
 
-    private var todayText: String {
-        gridSettings.todayHighlight.countText(newToday: store.todayVisitedCount,
-                                              visitedToday: store.walkedTodayCount)
+    private var rangeMenu: some View {
+        Menu {
+            Picker("Range", selection: Bindable(gridSettings).highlightRange) {
+                ForEach(HighlightRange.allCases) { range in
+                    Text(range.title).tag(range)
+                }
+            }
+            Divider()
+            Button("Highlight Off") { gridSettings.todayHighlight = .off }
+        } label: {
+            HStack(spacing: 4) {
+                Text(gridSettings.highlightRange.title)
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.bold))
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Color.primary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Color.primary.opacity(0.08), in: Capsule())
+        }
+        .accessibilityLabel("Highlight range, \(gridSettings.highlightRange.title)")
+        .accessibilityIdentifier("highlightRange")
     }
 
-    private var todayAccessibilityLabel: String {
-        gridSettings.todayHighlight.accessibilityLabel(newToday: store.todayVisitedCount,
-                                                       visitedToday: store.walkedTodayCount)
+    /// The highlighted cells while it is on; today's discoveries while it is off.
+    private var displayedCount: Int {
+        gridSettings.todayHighlight == .off ? store.todayVisitedCount : store.recentCellsCache.count
+    }
+
+    private var countText: String {
+        gridSettings.todayHighlight.countText(count: displayedCount)
+    }
+
+    private var countAccessibilityLabel: String {
+        gridSettings.todayHighlight.accessibilityLabel(count: displayedCount,
+                                                       range: gridSettings.highlightRange)
     }
 }

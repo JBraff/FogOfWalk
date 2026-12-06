@@ -1121,6 +1121,42 @@ final class ExplorationStoreTests: XCTestCase {
         }
     }
 
+    func testMultiDayHighlightWindowCoversDiscoveredAndVisitedCells() async {
+        await MainActor.run {
+            let store = ExplorationStore(container: makeInMemoryContainer())
+            let calendar = Calendar.current
+            let day1 = calendar.startOfDay(for: Date(timeIntervalSince1970: 1_000_000))
+            func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: day1)! }
+            let ancient = CellID(x: 1, y: 1), early = CellID(x: 2, y: 2), recent = CellID(x: 3, y: 3)
+
+            store.nowProvider = { day(0) }
+            store.configure()
+            store.addCell(ancient)
+            store.nowProvider = { day(5) }
+            store.refreshForDayChangeIfNeeded()
+            store.addCell(early)
+            store.nowProvider = { day(14) }
+            store.refreshForDayChangeIfNeeded()
+            store.addCell(recent)
+            store.addCell(ancient)          // a repeat visit: discovered on day 0, visited on day 14
+
+            // The 7-day window ending day 14 starts on day 8.
+            let cutoff = day(8)
+            store.loadRecentCells(since: cutoff, basis: .firstVisited, days: 7)
+            XCTAssertEqual(store.recentCellsCache, [recent], "discovered: first visits in the window")
+            store.loadRecentCells(since: cutoff, basis: .lastVisited, days: 7)
+            XCTAssertEqual(store.recentCellsCache, [recent, ancient], "visited: any visit in the window")
+
+            // The window keeps its length when the day rolls over: day 16's window starts on day 10.
+            store.nowProvider = { day(16) }
+            store.refreshForDayChangeIfNeeded()
+            XCTAssertEqual(store.recentCellsCache, [recent, ancient])
+            store.nowProvider = { day(21) }
+            store.refreshForDayChangeIfNeeded()
+            XCTAssertEqual(store.recentCellsCache, [], "day 14 is outside the window ending day 21")
+        }
+    }
+
     func testAddCellsThrowsOnSaveFailure() async throws {
         try await MainActor.run {
             let store = ExplorationStore(container: makeReadOnlyInMemoryContainer())

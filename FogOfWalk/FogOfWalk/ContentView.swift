@@ -97,12 +97,10 @@ struct ContentView: View {
         }
         .onAppear {
             store.configure()
-            store.loadRecentCells(since: gridSettings.highlightCutoffDate,
-                                  basis: gridSettings.todayHighlight.basis)
+            reloadHighlight()
         }
-        .onChange(of: gridSettings.todayHighlight) { _, mode in
-            store.loadRecentCells(since: gridSettings.highlightCutoffDate, basis: mode.basis)
-        }
+        .onChange(of: gridSettings.todayHighlight) { reloadHighlight() }
+        .onChange(of: gridSettings.highlightRange) { reloadHighlight() }
         // Best-effort day-rollover triggers for a user actively watching the app as
         // midnight passes. Each loop never returns, so each needs its own .task —
         // putting them in FogOfWalkApp's setup .task would strand that task's real
@@ -119,5 +117,11 @@ struct ContentView: View {
                 store.refreshForDayChangeIfNeeded()
             }
         }
+    }
+
+    private func reloadHighlight() {
+        store.loadRecentCells(since: gridSettings.highlightCutoffDate,
+                              basis: gridSettings.todayHighlight.basis,
+                              days: gridSettings.highlightRange.days)
     }
 }

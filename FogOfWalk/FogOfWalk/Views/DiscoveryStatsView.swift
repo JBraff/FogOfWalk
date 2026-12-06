@@ -191,13 +191,13 @@ struct DiscoveryStatsView: View {
 
         return GroupBox {
             if total == 0 {
-                Text("Walk around to discover famous nearby locations!")
+                Text("Walk around to find famous nearby locations!")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 VStack(alignment: .leading, spacing: 8) {
-                    LabeledContent("Discovered", value: "\(discovered.count) of \(total)")
+                    LabeledContent("Found", value: "\(discovered.count) of \(total)")
                     if !discovered.isEmpty {
                         Divider()
                         ForEach(discovered.prefix(5), id: \.identifier) { landmark in
