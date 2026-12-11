@@ -34,9 +34,9 @@ FogOfWalk/
       USState.swift                  # 50-state normalization for the States list
       BackupService.swift            # Versioned JSON export/import: merge or atomic replace
     Services/
-      LocationService.swift          # CLLocationManager wrapper: legacy tracking + Study source switching
+      LocationService.swift          # CLLocationManager wrapper: legacy tracking, Pause When Still, Study source switching
       ExplorationRecorder.swift      # The recording path (location → cell → landmark ingest/discovery); connect()
-      StationaryLocationSource.swift # Study-only CLLocationUpdate.liveUpdates source; StudyLocationSource enum
+      StationaryLocationSource.swift # CLLocationUpdate.liveUpdates source (Pause When Still and Study); LocationSource enum
       LocationStudyDiagnostics.swift # Study-only opt-in JSONL capture; shadow sample validator
       StudyMotionReference.swift     # Study-only post-run Core Motion/pedometer history query
       BundledLandmarkSource.swift    # SQLite R-tree query over landmarks.sqlite
@@ -54,7 +54,7 @@ FogOfWalk/
       LandmarkDetailView.swift       # Sheet for a tapped discovered pin
       StatsView.swift                # Bottom HUD: "N discovered/visited" (tap flips) with a range menu (Today, 7 days, 30 days, Highlight Off), Paused, buttons
       DiscoveryStatsView.swift       # Stats sheet (Swift Charts)
-      SettingsView.swift             # Fog style picker, Show Landmarks and Boost Visited Areas switches; backup export/import; Study-only "Location Study" section
+      SettingsView.swift             # Fog style picker, Show Landmarks and Boost Visited Areas switches; Pause When Still switch (normal Fog only); backup export/import; Study-only "Location Study" section
       LocationPermissionBanner.swift # Banner for denied location or While Using → Always upgrade
   FogOfWalkTests/                    # XCTest unit tests: roughly one <Type>Tests.swift per production type, plus
                                      # FogOfWalkTests.swift (GridMath) and StudyTrackingControlTests.swift (Study OFF)
@@ -81,8 +81,8 @@ compile-time flag, so Study code is compiled into the normal binary too.
 |---|---|---|
 | Bundle ID | `com.jeremybraff.fogofwalk` (checked-in) | `com.jeremybraff.fogofwalk.study` (build override) |
 | Display / product name | `Fog-Of-Walk` / `Fog-Of-Walk` | `Fog Walk Study` / `Fog-Walk-Study` |
-| Tracking source | Legacy `CLLocationManager` only | Persisted choice: Legacy, or `liveUpdates` ("Automatic pause/resume") |
-| Extra UI | none | Settings → Location Study: source picker, tracking-OFF control, diagnostic capture/export, motion query |
+| Tracking source | Legacy `CLLocationManager`, or `liveUpdates` while Settings → Pause When Still is on (off by default) | Persisted choice: Legacy, or `liveUpdates` ("Automatic pause/resume") |
+| Extra UI | Settings → Battery: Pause When Still | Settings → Location Study: source picker, tracking-OFF control, diagnostic capture/export, motion query |
 
 The rules for Study behavior are in `AGENTS.md`; the Study build-setting
 overrides are in [`SETUP.md`](../SETUP.md) section 3.
@@ -97,7 +97,7 @@ exported or used for a motion-history query. Normal Fog does not perform this cl
 ### Data flow
 
 ```
-CLLocationManager (legacy)                       CLLocationUpdate.liveUpdates(.fitness) (Study only)
+CLLocationManager (legacy)                       CLLocationUpdate.liveUpdates(.fitness) (opt-in)
   delegate: nonisolated → Task @MainActor,          LiveStationaryLocationSource → receiveLiveEvent
   epoch-checked, forwards locations.last            (valid, ≤15 s old, after session start, in order)
                  └───────────────► LocationService.onLocationUpdate ◄──────────────┘
@@ -143,7 +143,7 @@ Six `@MainActor @Observable` objects are created in `AppServices.init` during
 |------|------|
 | `ExplorationStore` | Source of truth for visited cells, today/total counts, highlight cache; wraps Core Data |
 | `GridSettings` | `todayHighlight` (cells discovered, cells visited, or off) with `highlightRange` (Today, 7 days or 30 days, counting today, as on the Stats screen), `showLandmarks` (pin display) and `fogStyle` (Original, Trail or Spotlight; Original is the default), `showLocationMarker` (blue dot display; on by default), `boostVisitedAreas` (larger minimum cell size when zoomed out; on by default) |
-| `LocationService` | Permission, tracking, Study source/OFF control; exposes `onLocationUpdate` |
+| `LocationService` | Permission, tracking, Pause When Still, Study source/OFF control; exposes `onLocationUpdate` |
 | `LocalityGeocoder` | Background reverse-geocoding queue for new and untagged cells |
 | `LandmarkStore` | Landmark rows and discovery state; owns the Wikidata migration |
 | `LandmarkSearchService` | Rate-limited ingest from the bundled landmark DB |
@@ -155,7 +155,7 @@ but harmless.
 
 ### Location tracking
 
-Legacy policy (`LocationService.init`), used by normal Fog and by Study's Legacy arm:
+Legacy policy (`LocationService.init`), normal Fog's default and Study's Legacy arm:
 `kCLLocationAccuracyNearestTenMeters`, `distanceFilter = 15` m, `activityType = .fitness`,
 `pausesLocationUpdatesAutomatically = false`, background location indicator on. Auto-pause
 is off on purpose: with `.fitness`, iOS paused delivery while stationary and did not resume in
@@ -164,16 +164,47 @@ plus significant-change monitoring as a relaunch safety net. While Using starts 
 updates and requests Always. Only the last sample of each delegate batch is forwarded, and
 paths between sparse samples are never inferred.
 
-Study `liveUpdates` source: `LiveStationaryLocationSource` keeps the async sequence open while
+`liveUpdates` source: `LiveStationaryLocationSource` keeps the async sequence open while
 the framework reports `stationary` (breaking the loop would disable automatic resume) and holds a
-`CLBackgroundActivitySession` plus `CLServiceSession(authorization: .always)`. Selecting it stops
-the legacy manager's location services and MapKit user location (no blue dot or follow).
+`CLBackgroundActivitySession` plus `CLServiceSession(authorization: .always)`. It delivers about
+once a second while moving, with no distance filter. In Study, selecting it stops the legacy
+manager's location services and MapKit user location (no blue dot or follow).
 The manager remains the authorization delegate. `callbackEpoch` (an `OSAllocatedUnfairLock`)
 is bumped on every source/OFF switch so late callbacks from the previous arm are dropped.
 Preserve it when editing delegate code.
 
-The HUD's **Paused** label is effectively Study-only. Legacy never pauses. The label appears
-when Study consumers are stopped or the live source reports stationary.
+Pause When Still (normal Fog, `pauseWhenStill`, key `com.fogofwalk.pauseWhenStill`, off by
+default) selects the same source through `syncSourceWithPauseWhenStill`, with three differences
+from Study's arm. The blue dot and follow stay, because the map already drops its own location
+request in the background. Significant-change monitoring stays on so iOS relaunches the app if
+it is terminated while paused; its coarse fixes are not recorded. And the app is never left
+without a tracker. Legacy tracking runs instead without Always permission, when the sequence
+ends or reports that it cannot deliver (`blocked`), and when a significant-change fix lands at
+least 500 m from the resting point (`showsMissedWalk`), whatever its error radius, while the
+source has not reported movement. The resting point is the last accurate recorded fix once the
+source reports the phone as still, cleared when the switch is turned off; it is saved under
+`com.fogofwalk.pauseWhenStill.restingPoint`, so a relaunched process can still compare against
+it. After a fallback, the live source is retried once legacy fixes have stayed within 100 m for
+`fallbackRetryDelay` (5 minutes), with the last of them as the resting point, and on each
+return to the foreground. A return to the foreground also replaces a sequence that may have
+stalled, but only one started at least `foregroundReplacementAge` (30 seconds) earlier, so the
+first activation after a cold launch keeps the source the launch started; the age uses system
+uptime, so a clock change cannot affect it. Settings shows an Open Settings button while the
+switch is on under While Using, since iOS shows the Always prompt only once. Switch changes are logged as `setting_rearm`, not `foreground_rearm`. Study
+ignores the key and keeps none of these.
+
+Missed walks: the first accurate fix (error at most 100 m) from either source that lands more
+than 200 m from the resting point is logged as a `MissedWalk`, with its time and the straight-line
+distance, since no route is filled in between samples. This catches both a significant-change
+fallback and a late resume, and an accurate fix near the resting point clears a coarse false
+alarm. The log is kept for a week under `com.fogofwalk.pauseWhenStill.missedWalks`, and
+Settings lists it under the switch.
+
+The setting lives on `LocationService`, not `GridSettings`, because the source must be chosen
+at launch before any view exists.
+
+The HUD's **Paused** label appears when the live source reports stationary, in either
+identity, or when Study consumers are stopped. Legacy never pauses.
 
 ### Coordinate system
 

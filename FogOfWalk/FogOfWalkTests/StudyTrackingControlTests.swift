@@ -36,7 +36,7 @@ final class StudyTrackingControlTests: XCTestCase {
 
                 service.requestPermissionAndStart()
                 service.locationManagerDidChangeAuthorization(CLLocationManager())
-                service.restartIfAuthorized()
+                service.restartIfAuthorized(reason: .foreground)
 
                 XCTAssertTrue(service.isStudyTrackingDisabled)
                 XCTAssertGreaterThanOrEqual(manager.standardStops, 1)

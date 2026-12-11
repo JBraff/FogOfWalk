@@ -34,6 +34,17 @@ extension CLLocationManager: LocationManagerProtocol {
     }
 }
 
+// MARK: - Missed walks
+
+/// A walk Pause When Still missed: iOS did not start locating again, and legacy tracking
+/// took over. The distance is a straight line from where the phone rested to the first
+/// accurate fix afterward, so the walk was at least this long.
+struct MissedWalk: Codable, Equatable, Identifiable {
+    let detectedAt: Date
+    let minimumDistance: CLLocationDistance
+    var id: Date { detectedAt }
+}
+
 // MARK: - LocationService
 
 @MainActor
@@ -51,12 +62,66 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     private let makeStationarySource: @MainActor () -> StationaryLocationSource
     private var stationarySource: StationaryLocationSource?
     private var lastLiveSampleAt: Date?
-    private(set) var studyLocationSource: StudyLocationSource
-    private(set) var studyStationary: Bool?
+    private(set) var locationSource: LocationSource
+    private(set) var liveStationary: Bool?
     private(set) var studySourceStatus = "Not started"
+    /// Normal Fog's Pause When Still switch: track through the live source, which lets iOS
+    /// stop locating while the phone is still. Off by default; the Study app ignores it.
+    private(set) var pauseWhenStill: Bool
+    static let pauseWhenStillKey = "com.fogofwalk.pauseWhenStill"
+    /// The live source failed or missed a walk, so legacy tracking has taken over until
+    /// `fallbackRetry` fires or the app next returns to the foreground.
+    private var liveSourceFailed = false
+    /// While legacy covers for the live source, retries the live source once the phone has
+    /// stayed within 100 m of `fallbackAnchor` for `fallbackRetryDelay`.
+    private let fallbackRetryDelay: Duration
+    @ObservationIgnored private var fallbackRetry: Task<Void, Never>?
+    /// A monotonic clock, so changing the phone's time cannot affect the age check below.
+    private let uptime: @MainActor () -> TimeInterval
+    /// When the running live source started, on `uptime`. A return to the foreground replaces
+    /// only a source older than `foregroundReplacementAge`, so the first activation after a
+    /// launch keeps the source the launch just started.
+    @ObservationIgnored private var liveSourceStartedAt: TimeInterval?
+    static let foregroundReplacementAge: TimeInterval = 30
+    @ObservationIgnored private var fallbackAnchor: CLLocation?
+    /// The last recorded fix while the live source reports the phone as still, kept until the
+    /// next accurate fix. It is saved so a relaunch from a significant-change event can still
+    /// notice a missed walk.
+    @ObservationIgnored private var restingPoint: CLLocation?
+    static let restingPointKey = "com.fogofwalk.pauseWhenStill.restingPoint"
+    /// Missed walks, oldest first. Only the past week is kept.
+    private(set) var missedWalks: [MissedWalk]
+    static let missedWalksKey = "com.fogofwalk.pauseWhenStill.missedWalks"
+    static let missedWalkRetention: TimeInterval = 7 * 24 * 60 * 60
 
+    /// Normal Fog keeps the blue dot with either source: the map already drops its own
+    /// location request in the background. Study's live arm turns the dot off.
     var usesMapLocation: Bool {
-        !isStudyTrackingDisabled && studyLocationSource == .legacy
+        !isStudyTrackingDisabled && (locationSource == .legacy || !isStudyApp)
+    }
+
+    /// What the Pause When Still switch is doing, for Settings. Nil while it is off.
+    var pauseWhenStillStatus: String? {
+        guard !isStudyApp, pauseWhenStill else { return nil }
+        guard locationSource == .liveUpdates else {
+            switch authorizationStatus {
+            case .authorizedAlways: return "Unavailable right now. Tracking continuously instead."
+            #if os(iOS)
+            case .authorizedWhenInUse: return "Needs Always location access. Tracking only while the app is open."
+            #endif
+            default: return "Needs Always location access."
+            }
+        }
+        switch liveStationary {
+        case true?:  return "Paused: your phone is still."
+        case false?: return "Tracking: your phone is moving."
+        case nil:    return "Starting…"
+        }
+    }
+
+    /// Missed walks from the past week, newest first, for Settings.
+    func recentMissedWalks(now: Date = Date()) -> [MissedWalk] {
+        missedWalks.filter { now.timeIntervalSince($0.detectedAt) < Self.missedWalkRetention }.reversed()
     }
     // Delegate callbacks can arrive before a mode switch and execute afterward.
     // An epoch captured at receipt prevents those callbacks crossing either switch.
@@ -100,6 +165,8 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         diagnostics: LocationDiagnosticRecording? = nil,
         isStudyApp: Bool? = nil,
         defaults: UserDefaults = .standard,
+        fallbackRetryDelay: Duration = .seconds(300),
+        uptime: @escaping @MainActor () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
         makeStationarySource: @escaping @MainActor () -> StationaryLocationSource = { LiveStationaryLocationSource() }
     ) {
         self.manager = manager
@@ -107,7 +174,14 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         self.defaults = defaults
         self.isStudyApp = isStudyApp ?? (Bundle.main.bundleIdentifier == LocationStudyDiagnostics.studyBundleID)
         self.isStudyTrackingDisabled = self.isStudyApp && defaults.bool(forKey: Self.studyTrackingDisabledKey)
-        self.studyLocationSource = self.isStudyApp ? StudyLocationSource.selected(in: defaults) : .legacy
+        self.locationSource = self.isStudyApp ? LocationSource.selected(in: defaults) : .legacy
+        self.pauseWhenStill = !self.isStudyApp && defaults.bool(forKey: Self.pauseWhenStillKey)
+        self.fallbackRetryDelay = fallbackRetryDelay
+        self.uptime = uptime
+        self.restingPoint = self.isStudyApp ? nil : defaults.data(forKey: Self.restingPointKey)
+            .flatMap { try? NSKeyedUnarchiver.unarchivedObject(ofClass: CLLocation.self, from: $0) }
+        self.missedWalks = self.isStudyApp ? [] : defaults.data(forKey: Self.missedWalksKey)
+            .flatMap { try? JSONDecoder().decode([MissedWalk].self, from: $0) } ?? []
         self.makeStationarySource = makeStationarySource
         super.init()
         manager.delegate                           = self
@@ -122,7 +196,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         manager.enableBackgroundLocationIndicator()
         authorizationStatus                        = manager.authorizationStatus
         isPermissionDenied = authorizationStatus == .denied || authorizationStatus == .restricted
-        if isStudyTrackingDisabled { stopStudyConsumers() }
+        if isStudyTrackingDisabled { stopLocationConsumers() }
     }
 
     /// Internal stationary diagnostic control. It is unavailable in the normal app
@@ -138,29 +212,140 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         currentLocation = nil
         studyResumeStartedAt = disabled ? nil : Date()
         if disabled {
-            stopStudyConsumers()
+            stopLocationConsumers()
         } else {
             applyMapLocation?(usesMapLocation)
-            restartIfAuthorized()
+            restartIfAuthorized(reason: .setting)
         }
         recordStudyTrackingState()
         return true
     }
 
     @discardableResult
-    func setStudyLocationSource(_ source: StudyLocationSource) -> Bool {
+    func setStudyLocationSource(_ source: LocationSource) -> Bool {
         guard isStudyApp, !diagnostics.isCapturing else { return false }
-        guard source != studyLocationSource else { return true }
-        stopStudyConsumers()
-        studyLocationSource = source
-        defaults.set(source.rawValue, forKey: StudyLocationSource.defaultsKey)
+        guard source != locationSource else { return true }
+        stopLocationConsumers()
+        locationSource = source
+        defaults.set(source.rawValue, forKey: LocationSource.defaultsKey)
         currentLocation = nil
         sessionStartedAt = nil
         studyResumeStartedAt = Date()
         applyMapLocation?(usesMapLocation)
-        restartIfAuthorized()
+        restartIfAuthorized(reason: .setting)
         recordStudyTrackingState()
         return true
+    }
+
+    /// Normal Fog's switch. The live source needs Always permission; until it is granted,
+    /// the choice is kept and legacy tracking continues.
+    func setPauseWhenStill(_ enabled: Bool) {
+        guard !isStudyApp, enabled != pauseWhenStill else { return }
+        pauseWhenStill = enabled
+        defaults.set(enabled, forKey: Self.pauseWhenStillKey)
+        if !enabled { setRestingPoint(nil) }
+        restartIfAuthorized(reason: .setting)
+    }
+
+    /// Pause When Still is on under While Using. iOS shows the Always prompt only once, and
+    /// the app already asks at launch, so Settings links to the app's location settings.
+    var pauseWhenStillNeedsAlways: Bool {
+        !isStudyApp && pauseWhenStill && needsAlwaysUpgrade
+    }
+
+    /// Normal Fog only: makes the active source match the switch, stopping the other one.
+    private func syncSourceWithPauseWhenStill() {
+        guard !isStudyApp else { return }
+        let wanted: LocationSource =
+            pauseWhenStill && !liveSourceFailed && manager.authorizationStatus == .authorizedAlways
+            ? .liveUpdates : .legacy
+        guard wanted != locationSource else { return }
+        // Moving to the live source, `startStationarySource` stops the legacy services.
+        if wanted == .legacy {
+            stopLocationConsumers()
+            isPaused = false
+        }
+        locationSource = wanted
+        sessionStartedAt = nil
+    }
+
+    /// Normal Fog is never left without a tracker: legacy takes over, and the live source is
+    /// retried once the phone has stayed put for `fallbackRetryDelay`, or on the next return
+    /// to the foreground.
+    private func fallBackToLegacy() {
+        liveSourceFailed = true
+        fallbackAnchor = nil
+        scheduleFallbackRetry()
+        startTracking()
+    }
+
+    private func scheduleFallbackRetry() {
+        fallbackRetry?.cancel()
+        let delay = fallbackRetryDelay
+        fallbackRetry = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled, let self else { return }
+            self.fallbackRetry = nil
+            guard self.liveSourceFailed, self.manager.authorizationStatus == .authorizedAlways else { return }
+            self.diagnostics.recordLifecycle("live_source_retry", detail: nil)
+            // The phone has stayed near the last accurate legacy fix, so it is the resting
+            // point. Without one, a missed walk could not trigger the fallback again.
+            if let rest = self.fallbackAnchor { self.setRestingPoint(rest) }
+            self.liveSourceFailed = false
+            self.startTracking()
+        }
+    }
+
+    private func cancelFallbackRetry() {
+        fallbackRetry?.cancel()
+        fallbackRetry = nil
+    }
+
+    /// A significant-change fix at least 500 m from the resting point, while the live source
+    /// has not reported movement, means iOS missed the start of a walk. The fix's own error
+    /// radius is ignored, since it is often 1-2 km; a false alarm costs only a few minutes of
+    /// legacy tracking, and the first accurate fix decides whether a walk is logged.
+    private func showsMissedWalk(_ fix: CLLocation?) -> Bool {
+        guard !isStudyApp, locationSource == .liveUpdates, liveStationary != false,
+              let fix, let rest = restingPoint,
+              fix.timestamp > rest.timestamp, fix.horizontalAccuracy >= 0 else { return false }
+        return fix.distance(from: rest) >= 500
+    }
+
+    private func setRestingPoint(_ fix: CLLocation?) {
+        guard !isStudyApp, fix != restingPoint else { return }
+        restingPoint = fix
+        if let fix, let data = try? NSKeyedArchiver.archivedData(withRootObject: fix, requiringSecureCoding: true) {
+            defaults.set(data, forKey: Self.restingPointKey)
+        } else {
+            defaults.removeObject(forKey: Self.restingPointKey)
+        }
+    }
+
+    /// Normal Fog's bookkeeping for each recorded fix. `still` is the live source's report;
+    /// legacy fixes pass false.
+    private func noteRecordedFix(_ fix: CLLocation, still: Bool) {
+        guard !isStudyApp, (0...100).contains(fix.horizontalAccuracy) else { return }
+        if liveSourceFailed, fallbackRetry != nil,
+           fallbackAnchor.map({ fix.distance(from: $0) > 100 }) ?? true {
+            fallbackAnchor = fix
+            scheduleFallbackRetry()
+        }
+        // No route is filled in between samples, so the first accurate fix more than 200 m
+        // from where the phone rested shows iOS missed the start of the walk that led here,
+        // whether a significant-change fix or a late resume ended the pause.
+        if let rest = restingPoint, fix.timestamp > rest.timestamp, fix.distance(from: rest) > 200 {
+            recordMissedWalk(MissedWalk(detectedAt: fix.timestamp, minimumDistance: fix.distance(from: rest)))
+        }
+        setRestingPoint(still ? fix : nil)
+    }
+
+    private func recordMissedWalk(_ walk: MissedWalk) {
+        missedWalks = (missedWalks + [walk]).filter {
+            walk.detectedAt.timeIntervalSince($0.detectedAt) < Self.missedWalkRetention
+        }
+        defaults.set(try? JSONEncoder().encode(missedWalks), forKey: Self.missedWalksKey)
+        diagnostics.recordLifecycle("missed_walk", detail: "\(Int(walk.minimumDistance))")
     }
 
     /// The map consumer is changed synchronously with the manager, including
@@ -174,18 +359,19 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     func recordStudyTrackingState() {
         guard isStudyApp else { return }
         diagnostics.recordLifecycle("study_tracking_state", detail: isStudyTrackingDisabled ? "off" : "on")
-        diagnostics.recordLifecycle("study_source", detail: studyLocationSource.rawValue)
+        diagnostics.recordLifecycle("study_source", detail: locationSource.rawValue)
         diagnostics.recordLifecycle("study_source_status", detail: studySourceStatus)
-        if let studyStationary {
-            diagnostics.recordLifecycle("live_stationary_snapshot", detail: "\(studyStationary)")
+        if let liveStationary {
+            diagnostics.recordLifecycle("live_stationary_snapshot", detail: "\(liveStationary)")
         }
     }
 
-    private func stopStudyConsumers() {
+    private func stopLocationConsumers() {
         callbackEpoch.withLock { $0 &+= 1 }
         stationarySource?.stop()
         stationarySource = nil
-        studyStationary = nil
+        liveSourceStartedAt = nil
+        liveStationary = nil
         lastLiveSampleAt = nil
         manager.stopUpdatingLocation()
         manager.stopMonitoringSignificantLocationChanges()
@@ -193,7 +379,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         applyMapLocation?(false)
         isPaused = true
         studySourceStatus = "Stopped"
-        diagnostics.recordLifecycle("study_source_stop", detail: studyLocationSource.rawValue)
+        diagnostics.recordLifecycle("study_source_stop", detail: locationSource.rawValue)
     }
 
     func requestPermissionAndStart() {
@@ -221,7 +407,8 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
 
     private func startTracking() {
         guard !isStudyTrackingDisabled else { return }
-        if studyLocationSource == .liveUpdates {
+        syncSourceWithPauseWhenStill()
+        if locationSource == .liveUpdates {
             startStationarySource()
             return
         }
@@ -234,11 +421,20 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
 
     private func startStationarySource() {
         guard stationarySource == nil, manager.authorizationStatus == .authorizedAlways else { return }
-        // The legacy manager remains the authorization delegate only. Neither it
-        // nor MapKit should request locations alongside the live sequence.
-        stopStudyConsumers()
+        // The legacy manager stays the authorization delegate and stops its standard
+        // updates. Study also turns MapKit's location off; normal Fog keeps the blue dot
+        // while the app is open.
+        stopLocationConsumers()
+        // Normal Fog keeps the low-power significant-change service so iOS relaunches the
+        // app if it is terminated while paused. Its coarse fixes are never recorded; one
+        // far from the resting point triggers the legacy fallback (`showsMissedWalk`).
+        if !isStudyApp {
+            manager.startMonitoringSignificantLocationChanges()
+            isPaused = false
+        }
         let epoch = callbackEpoch.withLock { $0 }
         sessionStartedAt = Date()
+        liveSourceStartedAt = uptime()
         lastLiveSampleAt = nil
         studySourceStatus = "Waiting for framework update"
         let source = makeStationarySource()
@@ -250,23 +446,34 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     }
 
     private func receiveLiveEvent(_ event: StationaryLocationEvent, epoch: UInt64) {
-        guard !isStudyTrackingDisabled, studyLocationSource == .liveUpdates,
+        guard !isStudyTrackingDisabled, locationSource == .liveUpdates,
               stationarySource != nil, manager.authorizationStatus == .authorizedAlways,
               epoch == callbackEpoch.withLock({ $0 }) else { return }
         switch event {
         case .ended(let reason):
             diagnostics.recordLifecycle("live_source_ended", detail: reason)
-            stopStudyConsumers()
+            guard isStudyApp else { return fallBackToLegacy() }
+            stopLocationConsumers()
             studySourceStatus = "Source ended — reopen to retry or select Legacy"
-        case let .update(location, stationary, diagnostic):
+        case let .update(location, stationary, blocked, diagnostic):
             let receivedAt = Date()
-            diagnostics.recordLifecycle("live_update", detail: "stationary=\(stationary) \(diagnostic)")
-            if studyStationary != stationary {
-                diagnostics.recordLifecycle("live_stationary", detail: "\(stationary)")
+            if diagnostics.isCapturing {
+                diagnostics.recordLifecycle("live_update", detail: "stationary=\(stationary) \(diagnostic)")
             }
-            studyStationary = stationary
-            isPaused = stationary
-            studySourceStatus = stationary ? "Framework reports stationary" : "Framework reports nonstationary"
+            if blocked, !isStudyApp { return fallBackToLegacy() }
+            // The sequence delivers about once a second while moving; write observed state
+            // only when it changes so views are not invalidated on every update.
+            if liveStationary != stationary {
+                diagnostics.recordLifecycle("live_stationary", detail: "\(stationary)")
+                liveStationary = stationary
+                studySourceStatus = stationary ? "Framework reports stationary" : "Framework reports nonstationary"
+                // The last recorded fix is where the phone rests; a fresh fix below replaces it.
+                // A relaunched app has none yet and keeps the saved resting point.
+                if stationary, let currentLocation, (0...100).contains(currentLocation.horizontalAccuracy) {
+                    setRestingPoint(currentLocation)
+                }
+            }
+            if isPaused != stationary { isPaused = stationary }
             guard let location else { return }
             // A cached fix cannot establish walking resume or add old exploration.
             // Do not change the legacy policy or invent locations between samples.
@@ -282,15 +489,18 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
             lastLiveSampleAt = location.timestamp
             diagnostics.recordBatch([location], receivedAt: receivedAt, sessionStartedAt: sessionStartedAt)
             currentLocation = location
+            noteRecordedFix(location, still: stationary)
             onLocationUpdate?(location)
         }
     }
 
     /// Why `restartIfAuthorized` ran, recorded so Study captures can tell a launch
-    /// (possibly a scene-less background relaunch) from a return to the foreground.
+    /// (possibly a scene-less background relaunch) from a return to the foreground or a
+    /// changed setting.
     enum RearmReason: String {
         case launch = "launch_rearm"
         case foreground = "foreground_rearm"
+        case setting = "setting_rearm"
     }
 
     /// Re-arms already-authorized tracking at launch and when the app returns to the
@@ -298,10 +508,20 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     /// while backgrounded (e.g. a transient `didFailWithError`) without an authorization
     /// change to trigger a restart. Does nothing beyond re-asserting existing "Always"
     /// tracking — never requests permission.
-    func restartIfAuthorized(reason: RearmReason = .foreground) {
+    func restartIfAuthorized(reason: RearmReason) {
         guard !isStudyTrackingDisabled else { return }
         guard manager.authorizationStatus == .authorizedAlways else { return }
-        diagnostics.recordLifecycle(reason.rawValue, detail: studyLocationSource.rawValue)
+        diagnostics.recordLifecycle(reason.rawValue, detail: locationSource.rawValue)
+        liveSourceFailed = false
+        cancelFallbackRetry()
+        // Legacy re-asserts its updates below. Give normal Fog's live source the same safety
+        // net by replacing a sequence that may have stalled while backgrounded. A source
+        // started moments ago, as at a cold launch, has not had time to stall.
+        if !isStudyApp, reason == .foreground,
+           liveSourceStartedAt.map({ uptime() - $0 >= Self.foregroundReplacementAge }) ?? true {
+            stationarySource?.stop()
+            stationarySource = nil
+        }
         startTracking()
     }
 
@@ -319,17 +539,19 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
             self.diagnostics.recordLifecycle("authorization_change", detail: "\(status.rawValue)")
             guard !self.isStudyTrackingDisabled else {
                 self.isPermissionDenied = status == .denied || status == .restricted
-                self.stopStudyConsumers()
+                self.stopLocationConsumers()
                 return
             }
+            // Losing Always returns normal Fog to legacy tracking before the cases below.
+            self.syncSourceWithPauseWhenStill()
             switch status {
             case .authorizedAlways:
                 self.isPermissionDenied = false
                 self.startTracking()
             #if os(iOS)
             case .authorizedWhenInUse:
-                if self.studyLocationSource == .liveUpdates {
-                    self.stopStudyConsumers()
+                if self.locationSource == .liveUpdates {
+                    self.stopLocationConsumers()
                     self.isPermissionDenied = false
                     self.manager.requestAlwaysAuthorization()
                     return
@@ -344,11 +566,11 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
                 self.manager.requestAlwaysAuthorization()
             #endif
             case .denied, .restricted:
-                if self.isStudyApp { self.stopStudyConsumers() }
+                if self.isStudyApp { self.stopLocationConsumers() }
                 self.isPermissionDenied = true
                 self.sessionStartedAt = nil
             default:
-                if self.studyLocationSource == .liveUpdates { self.stopStudyConsumers() }
+                if self.locationSource == .liveUpdates { self.stopLocationConsumers() }
                 break
             }
         }
@@ -359,8 +581,12 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         let epoch = callbackEpoch.withLock { $0 }
         Task { @MainActor [weak self] in
             guard let self else { return }
+            if epoch == self.callbackEpoch.withLock({ $0 }), self.showsMissedWalk(locations.last) {
+                self.diagnostics.recordLifecycle("missed_walk_suspected", detail: nil)
+                return self.fallBackToLegacy()
+            }
             guard !self.isStudyTrackingDisabled,
-                  self.studyLocationSource == .legacy,
+                  self.locationSource == .legacy,
                   epoch == self.callbackEpoch.withLock({ $0 }) else {
                 self.diagnostics.recordLifecycle("study_callback_suppressed", detail: "off_or_previous_arm")
                 return
@@ -375,6 +601,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
             guard let location = locations.last else { return }
             self.currentLocation = location
             self.isPaused = false
+            self.noteRecordedFix(location, still: false)
             self.onLocationUpdate?(location)
         }
     }
@@ -382,7 +609,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     nonisolated func locationManagerDidPauseLocationUpdates(_ manager: CLLocationManager) {
         let epoch = callbackEpoch.withLock { $0 }
         Task { @MainActor [weak self] in
-            guard let self, !self.isStudyTrackingDisabled, self.studyLocationSource == .legacy,
+            guard let self, !self.isStudyTrackingDisabled, self.locationSource == .legacy,
                   epoch == self.callbackEpoch.withLock({ $0 }) else { return }
             self.isPaused = true
             self.diagnostics.recordLifecycle("location_paused", detail: nil)
@@ -392,7 +619,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     nonisolated func locationManagerDidResumeLocationUpdates(_ manager: CLLocationManager) {
         let epoch = callbackEpoch.withLock { $0 }
         Task { @MainActor [weak self] in
-            guard let self, !self.isStudyTrackingDisabled, self.studyLocationSource == .legacy,
+            guard let self, !self.isStudyTrackingDisabled, self.locationSource == .legacy,
                   epoch == self.callbackEpoch.withLock({ $0 }) else { return }
             self.isPaused = false
             self.diagnostics.recordLifecycle("location_resumed", detail: nil)
@@ -402,7 +629,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         print("LocationService: \(error.localizedDescription)")
         Task { @MainActor [weak self] in
-            guard self?.studyLocationSource == .legacy else { return }
+            guard self?.locationSource == .legacy else { return }
             let nsError = error as NSError
             self?.diagnostics.recordLifecycle(
                 "location_error", detail: "\(nsError.domain):\(nsError.code)"

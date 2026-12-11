@@ -291,7 +291,7 @@ final class LocationServiceTests: XCTestCase {
             let mock = MockLocationManager()
             mock.authorizationStatus = .authorizedAlways
             let service = LocationService(manager: mock)
-            service.restartIfAuthorized()
+            service.restartIfAuthorized(reason: .foreground)
             XCTAssertTrue(mock.allowsBackgroundLocationUpdates)
             XCTAssertTrue(mock.didCallStartMonitoringSignificantLocationChanges)
             XCTAssertTrue(mock.didCallStartUpdatingLocation)
@@ -308,7 +308,7 @@ final class LocationServiceTests: XCTestCase {
             let service = LocationService(manager: mock, diagnostics: diagnostics, isStudyApp: true,
                                           defaults: UserDefaults(suiteName: "fog-rearm-\(UUID().uuidString)")!)
             service.restartIfAuthorized(reason: .launch)
-            service.restartIfAuthorized()
+            service.restartIfAuthorized(reason: .foreground)
             XCTAssertEqual(diagnostics.lifecycle.filter { ["launch_rearm", "foreground_rearm"].contains($0) },
                            ["launch_rearm", "foreground_rearm"])
         }
@@ -319,7 +319,7 @@ final class LocationServiceTests: XCTestCase {
             let mock = MockLocationManager()
             mock.authorizationStatus = .authorizedWhenInUse
             let service = LocationService(manager: mock)
-            service.restartIfAuthorized()
+            service.restartIfAuthorized(reason: .foreground)
             XCTAssertFalse(mock.didCallStartUpdatingLocation,
                            "Must not start updates or request permission outside of Always authorization")
             XCTAssertFalse(mock.didCallRequestAlwaysAuthorization,

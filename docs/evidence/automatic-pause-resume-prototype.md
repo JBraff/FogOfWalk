@@ -4,6 +4,11 @@ Date: 2026-10-15. Software prototype and verification record. Physical feasibili
 is **Pending** until the focused phone trial below supplies usable evidence.
 This implements the [owner-directed proposal](../proposals/2026-10-15-automatic-stationary-pause-and-resume.md).
 
+**Update, 2026-12-10:** the focused Study trial below was not run. The owner replaced it
+with a **Pause When Still** switch in the normal app, off by default, so ordinary use answers
+the question. See [Normal-app switch](#normal-app-switch). The trial procedure is kept as a
+record.
+
 ## Supported approach
 
 Use `CLLocationUpdate.liveUpdates(.fitness)`, keeping its asynchronous sequence
@@ -118,3 +123,30 @@ physical automatic pause/resume; that feasibility result remains pending.
 
 This is a functional feasibility trial. A successful run is one-phone evidence;
 no battery-saving percentage or normal-app rollout follows automatically.
+
+## Normal-app switch
+
+Settings → Battery → **Pause When Still** selects the same live source in normal Fog. It
+differs from the Study arm in three ways: the blue dot and follow stay available in the
+foreground, significant-change monitoring keeps running as a relaunch safety net with its
+coarse fixes left unrecorded, and legacy tracking takes over when the live source cannot
+run (no Always permission, an ended or blocked sequence) or when a significant-change fix
+at least 500 m from the resting point shows a missed walk. After a fallback the live source
+is retried once the phone has stayed within 100 m for five minutes, and each return to the
+foreground replaces a live sequence older than 30 seconds. Under While Using, Settings shows
+an Open Settings button below the switch. Settings lists the past week's missed walks, each
+with the straight-line distance from the resting point to the first accurate fix afterward. The
+switch shows whether the framework currently reports the phone as still, and the map's
+Paused label appears while it does.
+
+Software evidence: nine added `StationaryLocationSourceTests` cover the default, Study
+isolation, persisted start, the retained dot and safety net, unrecorded coarse fixes,
+switching both ways, permission loss and regrant, foreground replacement, and the ended,
+blocked and missed-walk fallbacks; the missed-walk test also checks the 500 m threshold
+and the logged distance. Six more cover a coarse false alarm, a relaunch using the saved
+resting point, a late resume, turning the switch off, the one-week log, and the retry after
+the phone stays put. Three more cover keeping the source through a cold launch's first
+foreground, logging switch changes as settings changes, and offering Open Settings under
+While Using.
+Simulated events do not show that a locked phone resumes at the start of a walk, and no
+battery saving has been measured. Both are left to ordinary use.

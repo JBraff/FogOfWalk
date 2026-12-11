@@ -8,7 +8,7 @@ on-device. The only network use is Apple's reverse geocoding for locality names.
 ## System shape
 
 ```text
-CLLocationManager (legacy)   CLLocationUpdate.liveUpdates (Study app only)
+CLLocationManager (legacy)   CLLocationUpdate.liveUpdates (opt-in)
             \                  /
              LocationService.onLocationUpdate
                       |
@@ -72,8 +72,8 @@ One Xcode target builds both the normal app (`com.jeremybraff.fogofwalk`) and
 an isolated **Study** app (`com.jeremybraff.fogofwalk.study`, set through
 command-line build-setting overrides). Study behavior is selected at runtime by
 bundle ID. That covers the alternative location source, a tracking-OFF control,
-opt-in local diagnostic capture, and post-run motion history. The normal app always
-uses legacy tracking, whatever settings are persisted.
+opt-in local diagnostic capture, and post-run motion history. The normal app ignores
+those Study settings. It uses legacy tracking unless its own Pause When Still switch is on.
 
 ## Concurrency and rendering
 
@@ -165,7 +165,16 @@ keeps the sequence open while the framework suspends updates for a stationary
 user, and cancels old generations when sources or permissions change. This arm
 disables location requests from the legacy manager and MapKit user location,
 including the native dot and follow mode. Both identities record through the
-same app-owned `ExplorationRecorder`, wired before the map is created. Normal Fog and missing or unknown selections keep legacy behavior. See the
+same app-owned `ExplorationRecorder`, wired before the map is created. Missing or unknown selections keep legacy behavior.
+
+Normal Fog offers the same source as **Pause When Still** in Settings, off by default, so
+ordinary use can show whether iOS pauses while the phone is still and catches the start
+of the next walk. With it on, the blue dot and follow stay available, significant-change
+monitoring keeps running as a relaunch safety net, and legacy tracking takes over whenever
+the live source cannot run or appears to have missed a walk, until the phone has stayed put
+for five minutes or the app next returns to the foreground. Settings lists the past week's
+missed walks with a straight-line minimum distance for each. Whether this saves battery is
+not measured. See the
 [prototype record](evidence/automatic-pause-resume-prototype.md) for the focused
 trial and evidence limits.
 
