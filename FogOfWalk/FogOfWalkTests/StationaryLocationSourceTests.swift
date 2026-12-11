@@ -651,6 +651,128 @@ final class StationaryLocationSourceTests: XCTestCase {
         await MainActor.run { XCTAssertEqual(h.service.locationSource, .legacy) }
     }
 
+    func testARetriedSourceLogsNoMissedWalkUntilItReportsThePhoneStill() async {
+        let (moving, still) = await MainActor.run { () -> (LiveTestHarness, LiveTestHarness) in
+            let pair = (LiveTestHarness(isStudyApp: false, pauseWhenStill: true, retryDelay: .milliseconds(100)),
+                        LiveTestHarness(isStudyApp: false, pauseWhenStill: true, retryDelay: .milliseconds(100)))
+            for h in [pair.0, pair.1] {
+                h.service.requestPermissionAndStart()
+                h.source.emit(stationary: false, blocked: true)
+                // The last accurate legacy fix, then none for the retry delay, as underground.
+                h.service.locationManager(CLLocationManager(), didUpdateLocations: [sample(latitude: 40)])
+            }
+            return pair
+        }
+        try? await Task.sleep(for: .milliseconds(500))
+        await MainActor.run {
+            XCTAssertEqual(moving.service.locationSource, .liveUpdates)
+            // Stopped at a platform with no fix, then surfacing far away.
+            moving.source.emit(stationary: true)
+            moving.source.emit(location: sample(latitude: 40.01), stationary: false)
+            XCTAssertTrue(moving.service.missedWalks.isEmpty, "The retry only assumed the phone was still")
+
+            // Once the live source reports the phone still with a fresh fix, a later miss is logged.
+            still.source.emit(location: sample(latitude: 40), stationary: true)
+            still.source.emit(location: sample(latitude: 40.01), stationary: false)
+            XCTAssertEqual(still.service.missedWalks.count, 1)
+        }
+    }
+
+    func testARestingPointFromBeforeARestartArmsTheFallbackButLogsNoWalk() async {
+        let h = await MainActor.run { () -> LiveTestHarness in
+            let before = LiveTestHarness(isStudyApp: false, pauseWhenStill: true)
+            before.clock.uptime = 60 * 60 // The phone started an hour ago.
+            before.service.requestPermissionAndStart()
+            before.source.emit(location: sample(latitude: 40), stationary: true)
+            // The phone restarts later, so its uptime is 0, and iOS relaunches the app.
+            let h = LiveTestHarness(isStudyApp: false, pauseWhenStill: true, defaults: before.defaults)
+            h.service.restartIfAuthorized(reason: .launch)
+            h.service.locationManager(CLLocationManager(), didUpdateLocations: [
+                sample(latitude: 40.01, time: Date().addingTimeInterval(1), accuracy: 1_000)])
+            return h
+        }
+        try? await Task.sleep(for: .milliseconds(30))
+        await MainActor.run {
+            XCTAssertEqual(h.service.locationSource, .legacy, "The safety net stays armed")
+            h.service.locationManager(CLLocationManager(), didUpdateLocations: [
+                sample(latitude: 40.01, time: Date().addingTimeInterval(2), accuracy: 10)])
+        }
+        try? await Task.sleep(for: .milliseconds(30))
+        await MainActor.run { XCTAssertTrue(h.service.missedWalks.isEmpty, "Nothing tracked while the phone was off") }
+    }
+
+    func testLosingAlwaysStopsTheRestingPointLoggingAWalk() async {
+        let h = await MainActor.run { () -> LiveTestHarness in
+            let h = LiveTestHarness(isStudyApp: false, pauseWhenStill: true)
+            h.service.requestPermissionAndStart()
+            h.source.emit(location: sample(latitude: 40), stationary: true)
+            h.manager.authorizationStatus = .authorizedWhenInUse
+            h.service.locationManagerDidChangeAuthorization(CLLocationManager())
+            return h
+        }
+        try? await Task.sleep(for: .milliseconds(30))
+        await MainActor.run {
+            h.service.locationManager(CLLocationManager(), didUpdateLocations: [sample(latitude: 40.01)])
+        }
+        try? await Task.sleep(for: .milliseconds(30))
+        await MainActor.run { XCTAssertTrue(h.service.missedWalks.isEmpty) }
+    }
+
+    func testAnOnTimeResumeAtDrivingSpeedIsNotLoggedButAMissedDriveIs() async {
+        await MainActor.run {
+            let h = LiveTestHarness(isStudyApp: false, pauseWhenStill: true)
+            h.service.requestPermissionAndStart()
+            h.source.emit(location: sample(latitude: 40), stationary: true)
+            // About 330 m away by the first fix of an on-time resume at the start of a drive.
+            h.source.emit(location: sample(latitude: 40.003, speed: 12), stationary: false)
+            XCTAssertTrue(h.service.missedWalks.isEmpty)
+
+            // iOS resumes only partway through a drive, about 5.5 km away.
+            h.source.emit(location: sample(latitude: 40.003), stationary: true)
+            h.source.emit(location: sample(latitude: 40.053, speed: 25), stationary: false)
+            XCTAssertEqual(h.service.missedWalks.count, 1, "A missed drive counts")
+
+            h.source.emit(location: sample(latitude: 40.053), stationary: true)
+            h.source.emit(location: sample(latitude: 40.056, speed: 1.4), stationary: false)
+            XCTAssertEqual(h.service.missedWalks.count, 2, "A walking-pace fix 330 m away counts")
+        }
+    }
+
+    func testAMissedDriveFoundByTheFallbackIsLoggedAtAnySpeed() async {
+        let h = await MainActor.run { () -> LiveTestHarness in
+            let h = LiveTestHarness(isStudyApp: false, pauseWhenStill: true)
+            h.service.requestPermissionAndStart()
+            h.source.emit(location: sample(latitude: 40), stationary: true)
+            h.service.locationManager(CLLocationManager(), didUpdateLocations: [
+                sample(latitude: 40.01, time: Date().addingTimeInterval(1), accuracy: 1_000)])
+            return h
+        }
+        try? await Task.sleep(for: .milliseconds(30))
+        await MainActor.run {
+            XCTAssertEqual(h.service.locationSource, .legacy)
+            // About 2 km away at motorway speed: less than a minute of travel, but the live
+            // source never resumed, so this is no on-time resume.
+            h.service.locationManager(CLLocationManager(), didUpdateLocations: [
+                sample(latitude: 40.018, time: Date().addingTimeInterval(2), accuracy: 10, speed: 35)])
+        }
+        try? await Task.sleep(for: .milliseconds(30))
+        await MainActor.run { XCTAssertEqual(h.service.missedWalks.count, 1) }
+    }
+
+    func testARestReportedAfterAForegroundReplacementStillLogsAMissedWalk() async {
+        await MainActor.run {
+            let h = LiveTestHarness(isStudyApp: false, pauseWhenStill: true)
+            h.service.requestPermissionAndStart()
+            h.source.emit(location: sample(latitude: 40), stationary: false)
+            h.clock.uptime += LocationService.foregroundReplacementAge
+            h.service.restartIfAuthorized(reason: .foreground)
+            // The new source reports the phone still before delivering a fix of its own.
+            h.source.emit(stationary: true)
+            h.source.emit(location: sample(latitude: 40.01), stationary: false)
+            XCTAssertEqual(h.service.missedWalks.count, 1, "The live source recorded the rest")
+        }
+    }
+
     func testEndedLiveSourceFallsBackToLegacyAndForegroundRetries() async {
         await MainActor.run {
             let h = LiveTestHarness(isStudyApp: false, pauseWhenStill: true)
@@ -681,9 +803,11 @@ final class StationaryLocationSourceTests: XCTestCase {
         return container
     }
 
-    private func sample(latitude: Double = 40, time: Date = Date(), accuracy: Double = 5) -> CLLocation {
+    private func sample(latitude: Double = 40, time: Date = Date(), accuracy: Double = 5,
+                        speed: Double = -1) -> CLLocation {
         CLLocation(coordinate: CLLocationCoordinate2D(latitude: latitude, longitude: -74),
-                   altitude: 0, horizontalAccuracy: accuracy, verticalAccuracy: 5, timestamp: time)
+                   altitude: 0, horizontalAccuracy: accuracy, verticalAccuracy: 5,
+                   course: -1, speed: speed, timestamp: time)
     }
 }
 
