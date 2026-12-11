@@ -36,7 +36,7 @@ FogOfWalk/
     Services/
       LocationService.swift          # CLLocationManager wrapper: legacy tracking, Pause When Still, Study source switching
       ExplorationRecorder.swift      # The recording path (location → cell → landmark ingest/discovery); connect()
-      StationaryLocationSource.swift # CLLocationUpdate.liveUpdates source (Pause When Still and Study); StudyLocationSource enum
+      StationaryLocationSource.swift # CLLocationUpdate.liveUpdates source (Pause When Still and Study); LocationSource enum
       LocationStudyDiagnostics.swift # Study-only opt-in JSONL capture; shadow sample validator
       StudyMotionReference.swift     # Study-only post-run Core Motion/pedometer history query
       BundledLandmarkSource.swift    # SQLite R-tree query over landmarks.sqlite

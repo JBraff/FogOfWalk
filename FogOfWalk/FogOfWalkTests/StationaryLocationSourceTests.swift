@@ -8,7 +8,7 @@ final class StationaryLocationSourceTests: XCTestCase {
     func testNormalIdentityIgnoresPersistedLiveSourceAndRefusesSelection() async {
         await MainActor.run {
             let h = LiveTestHarness(isStudyApp: false, persistedSource: "liveUpdates")
-            XCTAssertEqual(h.service.studyLocationSource, .legacy)
+            XCTAssertEqual(h.service.locationSource, .legacy)
             XCTAssertFalse(h.service.setStudyLocationSource(.liveUpdates))
             h.service.requestPermissionAndStart()
             XCTAssertTrue(h.manager.didCallStartUpdatingLocation)
@@ -21,7 +21,7 @@ final class StationaryLocationSourceTests: XCTestCase {
         await MainActor.run {
             for value in [nil, "future-source"] as [String?] {
                 let h = LiveTestHarness(persistedSource: value)
-                XCTAssertEqual(h.service.studyLocationSource, .legacy)
+                XCTAssertEqual(h.service.locationSource, .legacy)
                 h.service.requestPermissionAndStart()
                 XCTAssertTrue(h.manager.didCallStartUpdatingLocation)
                 XCTAssertTrue(h.factory.sources.isEmpty)
@@ -41,7 +41,7 @@ final class StationaryLocationSourceTests: XCTestCase {
             XCTAssertTrue(h.manager.didCallStopMonitoringSignificantLocationChanges)
             XCTAssertFalse(h.manager.allowsBackgroundLocationUpdates)
             XCTAssertFalse(mapEnabled)
-            XCTAssertEqual(h.defaults.string(forKey: StudyLocationSource.defaultsKey), "liveUpdates")
+            XCTAssertEqual(h.defaults.string(forKey: LocationSource.defaultsKey), "liveUpdates")
             // A replacement map must not start a second location consumer.
             h.service.installStudyMapControl { mapEnabled = $0 }
             XCTAssertFalse(mapEnabled)
@@ -77,14 +77,14 @@ final class StationaryLocationSourceTests: XCTestCase {
         await MainActor.run {
             let h = LiveTestHarness(persistedSource: "liveUpdates")
             h.service.requestPermissionAndStart()
-            XCTAssertNil(h.service.studyStationary)
+            XCTAssertNil(h.service.liveStationary)
             h.source.emit(stationary: true)
-            XCTAssertEqual(h.service.studyStationary, true)
+            XCTAssertEqual(h.service.liveStationary, true)
             XCTAssertTrue(h.service.isPaused)
             XCTAssertEqual(h.source.stops, 0)
             h.service.restartIfAuthorized()
             XCTAssertEqual(h.factory.sources.count, 1)
-            XCTAssertEqual(h.service.studyStationary, true)
+            XCTAssertEqual(h.service.liveStationary, true)
             // A nonstationary event without a fix does not claim fresh delivery.
             h.source.emit(stationary: false)
             XCTAssertFalse(h.service.isPaused)
@@ -129,7 +129,7 @@ final class StationaryLocationSourceTests: XCTestCase {
             old.emit(location: sample(), stationary: true)
             old.handler?(.ended("old error"))
             XCTAssertNil(h.service.currentLocation)
-            XCTAssertNil(h.service.studyStationary)
+            XCTAssertNil(h.service.liveStationary)
             XCTAssertEqual(h.source.stops, 0)
             h.source.emit(location: sample(), stationary: false)
             XCTAssertEqual(h.diagnostics.batches.count, 1)
@@ -285,7 +285,7 @@ final class StationaryLocationSourceTests: XCTestCase {
             h.source.emit(location: sample(), stationary: false)
             diagnostics.stopCapture()
             XCTAssertEqual(h.source.stops, 0)
-            XCTAssertEqual(service.studyLocationSource, .liveUpdates)
+            XCTAssertEqual(service.locationSource, .liveUpdates)
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .millisecondsSince1970
             let events = try Data(contentsOf: diagnostics.currentFileURL!).split(separator: 0x0A).map {
@@ -314,7 +314,7 @@ final class StationaryLocationSourceTests: XCTestCase {
             XCTAssertFalse(study.service.pauseWhenStill)
             study.service.setPauseWhenStill(true)
             study.service.restartIfAuthorized(reason: .launch)
-            XCTAssertEqual(study.service.studyLocationSource, .legacy)
+            XCTAssertEqual(study.service.locationSource, .legacy)
             XCTAssertTrue(study.factory.sources.isEmpty)
         }
     }
@@ -402,14 +402,14 @@ final class StationaryLocationSourceTests: XCTestCase {
         try? await Task.sleep(for: .milliseconds(30))
         await MainActor.run {
             XCTAssertEqual(h.factory.sources.count, 1)
-            XCTAssertEqual(h.service.studyLocationSource, .liveUpdates)
+            XCTAssertEqual(h.service.locationSource, .liveUpdates)
             h.manager.authorizationStatus = .authorizedWhenInUse
             h.service.locationManagerDidChangeAuthorization(CLLocationManager())
         }
         try? await Task.sleep(for: .milliseconds(30))
         await MainActor.run {
             XCTAssertEqual(h.source.stops, 1)
-            XCTAssertEqual(h.service.studyLocationSource, .legacy)
+            XCTAssertEqual(h.service.locationSource, .legacy)
             XCTAssertTrue(h.service.pauseWhenStill, "Losing permission does not forget the choice")
         }
     }
@@ -437,14 +437,14 @@ final class StationaryLocationSourceTests: XCTestCase {
             h.service.requestPermissionAndStart()
             h.source.emit(stationary: false, blocked: true)
             XCTAssertEqual(h.source.stops, 1)
-            XCTAssertEqual(h.service.studyLocationSource, .legacy)
+            XCTAssertEqual(h.service.locationSource, .legacy)
             XCTAssertTrue(h.manager.didCallStartUpdatingLocation)
 
             let study = LiveTestHarness(persistedSource: "liveUpdates")
             study.service.requestPermissionAndStart()
             study.source.emit(stationary: false, blocked: true)
             XCTAssertEqual(study.source.stops, 0)
-            XCTAssertEqual(study.service.studyLocationSource, .liveUpdates)
+            XCTAssertEqual(study.service.locationSource, .liveUpdates)
         }
     }
 
@@ -460,7 +460,7 @@ final class StationaryLocationSourceTests: XCTestCase {
         }
         try? await Task.sleep(for: .milliseconds(30))
         await MainActor.run {
-            XCTAssertEqual(h.service.studyLocationSource, .liveUpdates)
+            XCTAssertEqual(h.service.locationSource, .liveUpdates)
             XCTAssertFalse(h.manager.didCallStartUpdatingLocation)
             // About 560 m away. Its 1 km error radius no longer hides a missed walk.
             h.service.locationManager(CLLocationManager(), didUpdateLocations: [
@@ -469,7 +469,7 @@ final class StationaryLocationSourceTests: XCTestCase {
         try? await Task.sleep(for: .milliseconds(30))
         await MainActor.run {
             XCTAssertEqual(h.source.stops, 1)
-            XCTAssertEqual(h.service.studyLocationSource, .legacy)
+            XCTAssertEqual(h.service.locationSource, .legacy)
             XCTAssertTrue(h.manager.didCallStartUpdatingLocation)
             XCTAssertTrue(h.manager.allowsBackgroundLocationUpdates)
             XCTAssertTrue(h.service.missedWalks.isEmpty, "The coarse fix is not a measurement")
@@ -496,7 +496,7 @@ final class StationaryLocationSourceTests: XCTestCase {
         }
         try? await Task.sleep(for: .milliseconds(30))
         await MainActor.run {
-            XCTAssertEqual(h.service.studyLocationSource, .legacy)
+            XCTAssertEqual(h.service.locationSource, .legacy)
             h.service.locationManager(CLLocationManager(), didUpdateLocations: [
                 sample(latitude: 40.0005, time: Date().addingTimeInterval(2), accuracy: 10)])
         }
@@ -523,7 +523,7 @@ final class StationaryLocationSourceTests: XCTestCase {
         }
         try? await Task.sleep(for: .milliseconds(30))
         await MainActor.run {
-            XCTAssertEqual(relaunched.service.studyLocationSource, .legacy)
+            XCTAssertEqual(relaunched.service.locationSource, .legacy)
             XCTAssertTrue(relaunched.manager.didCallStartUpdatingLocation)
             relaunched.service.locationManager(CLLocationManager(), didUpdateLocations: [
                 sample(latitude: 40.01, time: Date().addingTimeInterval(2), accuracy: 10)])
@@ -545,7 +545,7 @@ final class StationaryLocationSourceTests: XCTestCase {
             h.source.emit(location: sample(latitude: 40.006), stationary: false)
             XCTAssertEqual(h.service.missedWalks.count, 1)
             XCTAssertEqual(h.service.missedWalks.first?.minimumDistance ?? 0, 556, accuracy: 5)
-            XCTAssertEqual(h.service.studyLocationSource, .liveUpdates)
+            XCTAssertEqual(h.service.locationSource, .liveUpdates)
         }
     }
 
@@ -585,7 +585,7 @@ final class StationaryLocationSourceTests: XCTestCase {
             let h = LiveTestHarness(isStudyApp: false, pauseWhenStill: true, retryDelay: .milliseconds(500))
             h.service.requestPermissionAndStart()
             h.source.emit(stationary: false, blocked: true)
-            XCTAssertEqual(h.service.studyLocationSource, .legacy)
+            XCTAssertEqual(h.service.locationSource, .legacy)
             return h
         }
         try? await Task.sleep(for: .milliseconds(200))
@@ -595,19 +595,19 @@ final class StationaryLocationSourceTests: XCTestCase {
         }
         try? await Task.sleep(for: .milliseconds(350))
         await MainActor.run {
-            XCTAssertEqual(h.service.studyLocationSource, .legacy)
+            XCTAssertEqual(h.service.locationSource, .legacy)
             XCTAssertEqual(h.factory.sources.count, 1)
         }
         try? await Task.sleep(for: .milliseconds(450))
         await MainActor.run {
             XCTAssertEqual(h.factory.sources.count, 2)
-            XCTAssertEqual(h.service.studyLocationSource, .liveUpdates)
+            XCTAssertEqual(h.service.locationSource, .liveUpdates)
             // The retried source keeps the safety net: a far coarse fix falls back again.
             h.service.locationManager(CLLocationManager(), didUpdateLocations: [
                 sample(latitude: 40.02, time: Date().addingTimeInterval(1), accuracy: 1_000)])
         }
         try? await Task.sleep(for: .milliseconds(30))
-        await MainActor.run { XCTAssertEqual(h.service.studyLocationSource, .legacy) }
+        await MainActor.run { XCTAssertEqual(h.service.locationSource, .legacy) }
     }
 
     func testEndedLiveSourceFallsBackToLegacyAndForegroundRetries() async {
@@ -617,7 +617,7 @@ final class StationaryLocationSourceTests: XCTestCase {
             let failed = h.source
             failed.handler?(.ended("test error"))
             XCTAssertEqual(failed.stops, 1)
-            XCTAssertEqual(h.service.studyLocationSource, .legacy)
+            XCTAssertEqual(h.service.locationSource, .legacy)
             XCTAssertTrue(h.manager.didCallStartUpdatingLocation, "A failed source must not stop recording")
             XCTAssertTrue(h.manager.allowsBackgroundLocationUpdates)
             XCTAssertEqual(h.service.pauseWhenStillStatus, "Unavailable right now. Tracking continuously instead.")
@@ -625,7 +625,7 @@ final class StationaryLocationSourceTests: XCTestCase {
 
             h.service.restartIfAuthorized()
             XCTAssertEqual(h.factory.sources.count, 2)
-            XCTAssertEqual(h.service.studyLocationSource, .liveUpdates)
+            XCTAssertEqual(h.service.locationSource, .liveUpdates)
         }
     }
 
@@ -660,7 +660,7 @@ private final class LiveTestHarness {
          defaults: UserDefaults? = nil, retryDelay: Duration = .seconds(300)) {
         self.defaults = defaults ?? UserDefaults(suiteName: "fog-live-test-\(UUID().uuidString)")!
         let defaults = self.defaults
-        defaults.set(persistedSource, forKey: StudyLocationSource.defaultsKey)
+        defaults.set(persistedSource, forKey: LocationSource.defaultsKey)
         defaults.set(disabled, forKey: LocationService.studyTrackingDisabledKey)
         defaults.set(pauseWhenStill, forKey: LocationService.pauseWhenStillKey)
         manager.authorizationStatus = status

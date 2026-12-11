@@ -1,7 +1,9 @@
 import CoreLocation
 
-/// The persisted experiment is meaningful only in the isolated Study identity.
-enum StudyLocationSource: String, CaseIterable {
+/// The tracking source `LocationService` is running. Normal Fog chooses it with Pause When
+/// Still; `defaultsKey` and `selected(in:)` hold the Study app's persisted choice and are
+/// meaningful only in that identity.
+enum LocationSource: String, CaseIterable {
     case legacy
     case liveUpdates
 

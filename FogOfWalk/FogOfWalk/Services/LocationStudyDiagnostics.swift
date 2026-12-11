@@ -221,7 +221,7 @@ final class LocationStudyDiagnostics: LocationDiagnosticRecording {
         recordLifecycle("study_source", detail: selectedSource)
     }
 
-    private var selectedSource: String { StudyLocationSource.selected(in: defaults).rawValue }
+    private var selectedSource: String { LocationSource.selected(in: defaults).rawValue }
 
     func recordBatch(_ locations: [CLLocation], receivedAt: Date, sessionStartedAt: Date?) {
         guard isCapturing else { return }

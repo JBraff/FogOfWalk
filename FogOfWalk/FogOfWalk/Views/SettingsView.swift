@@ -115,14 +115,14 @@ struct SettingsView: View {
                 if study.isStudyApp {
                     Section {
                         Picker("Tracking source", selection: Binding(
-                            get: { locationService.studyLocationSource },
+                            get: { locationService.locationSource },
                             set: { _ = locationService.setStudyLocationSource($0) }
                         )) {
-                            Text("Legacy").tag(StudyLocationSource.legacy)
-                            Text("Automatic pause/resume").tag(StudyLocationSource.liveUpdates)
+                            Text("Legacy").tag(LocationSource.legacy)
+                            Text("Automatic pause/resume").tag(LocationSource.liveUpdates)
                         }
                         .disabled(study.isCapturing)
-                        .accessibilityIdentifier("studyLocationSource")
+                        .accessibilityIdentifier("locationSource")
                         Toggle("Tracking off — stationary control", isOn: Binding(
                             get: { locationService.isStudyTrackingDisabled },
                             set: { _ = locationService.setStudyTrackingDisabled($0) }
@@ -131,7 +131,7 @@ struct SettingsView: View {
                         .accessibilityIdentifier("studyTrackingOff")
                         Text(locationService.isStudyTrackingDisabled
                              ? "Tracking OFF: no exploration is recorded. Use only while stationary."
-                             : locationService.studyLocationSource == .legacy
+                             : locationService.locationSource == .legacy
                                 ? "Tracking ON: legacy tracking and map location are enabled."
                                 : "Automatic tracking: \(locationService.studySourceStatus). The map dot and follow are disabled during this experiment.")
 
