@@ -202,9 +202,10 @@ alarm. A resting point the running live source did not report is only assumed: o
 retry, which may be where the phone went underground, a fix from before the source started, or
 one from before a restart or a loss of Always permission, when nothing was tracking. It arms the
 significant-change fallback but logs nothing until the live source reports the phone still with
-a fresh fix. A fix faster than walking pace (`maximumWalkingSpeed`, 3 m/s) is not logged, since an
-on-time resume at the start of a drive can already be 200 m away. The log is kept for a week under `com.fogofwalk.pauseWhenStill.missedWalks`, and
-Settings lists it under the switch.
+a fresh fix. An on-time resume at the start of a drive can already be more than 200 m away, so
+a faster fix must also be farther than its speed covers in `resumeAllowance` (60 seconds); a
+missed drive of a kilometre or more is still logged. The log is kept for a week under
+`com.fogofwalk.pauseWhenStill.missedWalks`, and Settings lists it under the switch.
 
 The setting lives on `LocationService`, not `GridSettings`, because the source must be chosen
 at launch before any view exists.

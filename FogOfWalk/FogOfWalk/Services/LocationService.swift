@@ -98,9 +98,10 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     @ObservationIgnored private var restingPointIsAssumed = false
     static let restingPointAssumedKey = "com.fogofwalk.pauseWhenStill.restingPointAssumed"
     static let restingPointBootKey = "com.fogofwalk.pauseWhenStill.restingPointBoot"
-    /// A fix faster than this is not the start of a walk, and an on-time resume at the start
-    /// of a drive can already be 200 m away.
-    static let maximumWalkingSpeed: CLLocationSpeed = 3
+    /// How long an on-time resume may take to deliver its first fix. At driving speed that fix
+    /// can already be more than 200 m away, so a faster fix must be at least this many seconds
+    /// of travel from the resting point to count as a miss.
+    static let resumeAllowance: TimeInterval = 60
     /// Missed walks, oldest first. Only the past week is kept.
     private(set) var missedWalks: [MissedWalk]
     static let missedWalksKey = "com.fogofwalk.pauseWhenStill.missedWalks"
@@ -364,10 +365,11 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         }
         // No route is filled in between samples, so the first accurate fix more than 200 m
         // from where the live source reported the phone still shows iOS missed the start of
-        // the walk that led here, whether a significant-change fix or a late resume ended the
-        // pause. A fix without a speed counts.
+        // the walk or drive that led here, whether a significant-change fix or a late resume
+        // ended the pause. A faster fix must also be farther than `resumeAllowance` of travel.
+        let speed = fix.speed.isFinite ? max(fix.speed, 0) : 0
         if let rest = restingPoint, !restingPointIsAssumed, fix.timestamp > rest.timestamp,
-           fix.distance(from: rest) > 200, !(fix.speed > Self.maximumWalkingSpeed) {
+           fix.distance(from: rest) > max(200, speed * Self.resumeAllowance) {
             recordMissedWalk(MissedWalk(detectedAt: fix.timestamp, minimumDistance: fix.distance(from: rest)))
         }
         setRestingPoint(still ? fix : nil)

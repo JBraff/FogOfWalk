@@ -718,7 +718,7 @@ final class StationaryLocationSourceTests: XCTestCase {
         await MainActor.run { XCTAssertTrue(h.service.missedWalks.isEmpty) }
     }
 
-    func testAResumeAtDrivingSpeedIsNotLoggedAsAMissedWalk() async {
+    func testAnOnTimeResumeAtDrivingSpeedIsNotLoggedButAMissedDriveIs() async {
         await MainActor.run {
             let h = LiveTestHarness(isStudyApp: false, pauseWhenStill: true)
             h.service.requestPermissionAndStart()
@@ -727,9 +727,14 @@ final class StationaryLocationSourceTests: XCTestCase {
             h.source.emit(location: sample(latitude: 40.003, speed: 12), stationary: false)
             XCTAssertTrue(h.service.missedWalks.isEmpty)
 
+            // iOS resumes only partway through a drive, about 5.5 km away.
             h.source.emit(location: sample(latitude: 40.003), stationary: true)
-            h.source.emit(location: sample(latitude: 40.006, speed: 1.4), stationary: false)
-            XCTAssertEqual(h.service.missedWalks.count, 1, "A walking-pace fix still counts")
+            h.source.emit(location: sample(latitude: 40.053, speed: 25), stationary: false)
+            XCTAssertEqual(h.service.missedWalks.count, 1, "A missed drive counts")
+
+            h.source.emit(location: sample(latitude: 40.053), stationary: true)
+            h.source.emit(location: sample(latitude: 40.056, speed: 1.4), stationary: false)
+            XCTAssertEqual(h.service.missedWalks.count, 2, "A walking-pace fix 330 m away counts")
         }
     }
 

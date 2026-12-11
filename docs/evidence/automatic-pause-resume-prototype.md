@@ -137,8 +137,9 @@ foreground replaces a live sequence older than 30 seconds. Under While Using, Se
 an Open Settings button below the switch. Settings lists the past week's missed walks, each
 with the straight-line distance from the resting point to the first accurate fix afterward.
 Only a rest the running live source reported counts, within the same boot and while Always is
-kept, and a fix faster than walking pace is not logged, so the list leaves out gaps the pause
-did not cause. The switch shows whether the framework currently reports the phone as still,
+kept, and a fast fix must be farther than a minute of travel at its speed, so the list leaves
+out gaps the pause did not cause, including an on-time resume at the start of a drive, while
+still logging a missed drive. The switch shows whether the framework currently reports the phone as still,
 and the map's Paused label appears while it does.
 
 Software evidence: nine added `StationaryLocationSourceTests` cover the default, Study
@@ -151,6 +152,7 @@ the phone stays put. Three more cover keeping the source through a cold launch's
 foreground, logging switch changes as settings changes, and offering Open Settings under
 While Using. Four more cover a retry that logs no walk until the live source reports the phone
 still with a fresh fix, a resting point from before a restart that arms the fallback but logs
-no walk, losing Always, and ignoring a resume at driving speed.
+no walk, losing Always, and an on-time resume at driving speed that is not logged while a
+missed drive is.
 Simulated events do not show that a locked phone resumes at the start of a walk, and no
 battery saving has been measured. Both are left to ordinary use.
