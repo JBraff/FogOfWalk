@@ -34,6 +34,17 @@ extension CLLocationManager: LocationManagerProtocol {
     }
 }
 
+// MARK: - Missed walks
+
+/// A walk Pause When Still missed: iOS did not start locating again, and legacy tracking
+/// took over. The distance is a straight line from where the phone rested to the first
+/// accurate fix afterward, so the walk was at least this long.
+struct MissedWalk: Codable, Equatable, Identifiable {
+    let detectedAt: Date
+    let minimumDistance: CLLocationDistance
+    var id: Date { detectedAt }
+}
+
 // MARK: - LocationService
 
 @MainActor
@@ -58,9 +69,23 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     /// stop locating while the phone is still. Off by default; the Study app ignores it.
     private(set) var pauseWhenStill: Bool
     static let pauseWhenStillKey = "com.fogofwalk.pauseWhenStill"
-    /// The live source ended during this launch, so legacy tracking has taken over until the
-    /// app next returns to the foreground.
+    /// The live source failed or missed a walk, so legacy tracking has taken over until
+    /// `fallbackRetry` fires or the app next returns to the foreground.
     private var liveSourceFailed = false
+    /// While legacy covers for the live source, retries the live source once the phone has
+    /// stayed within 100 m of `fallbackAnchor` for `fallbackRetryDelay`.
+    private let fallbackRetryDelay: Duration
+    @ObservationIgnored private var fallbackRetry: Task<Void, Never>?
+    @ObservationIgnored private var fallbackAnchor: CLLocation?
+    /// The last recorded fix while the live source reports the phone as still, kept until the
+    /// next accurate fix. It is saved so a relaunch from a significant-change event can still
+    /// notice a missed walk.
+    @ObservationIgnored private var restingPoint: CLLocation?
+    static let restingPointKey = "com.fogofwalk.pauseWhenStill.restingPoint"
+    /// Missed walks, oldest first. Only the past week is kept.
+    private(set) var missedWalks: [MissedWalk]
+    static let missedWalksKey = "com.fogofwalk.pauseWhenStill.missedWalks"
+    static let missedWalkRetention: TimeInterval = 7 * 24 * 60 * 60
 
     /// Normal Fog keeps the blue dot with either source: the map already drops its own
     /// location request in the background. Study's live arm turns the dot off.
@@ -81,6 +106,11 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         case false?: return "Tracking: your phone is moving."
         case nil:    return "Starting…"
         }
+    }
+
+    /// Missed walks from the past week, newest first, for Settings.
+    func recentMissedWalks(now: Date = Date()) -> [MissedWalk] {
+        missedWalks.filter { now.timeIntervalSince($0.detectedAt) < Self.missedWalkRetention }.reversed()
     }
     // Delegate callbacks can arrive before a mode switch and execute afterward.
     // An epoch captured at receipt prevents those callbacks crossing either switch.
@@ -124,6 +154,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         diagnostics: LocationDiagnosticRecording? = nil,
         isStudyApp: Bool? = nil,
         defaults: UserDefaults = .standard,
+        fallbackRetryDelay: Duration = .seconds(300),
         makeStationarySource: @escaping @MainActor () -> StationaryLocationSource = { LiveStationaryLocationSource() }
     ) {
         self.manager = manager
@@ -133,6 +164,11 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         self.isStudyTrackingDisabled = self.isStudyApp && defaults.bool(forKey: Self.studyTrackingDisabledKey)
         self.studyLocationSource = self.isStudyApp ? StudyLocationSource.selected(in: defaults) : .legacy
         self.pauseWhenStill = !self.isStudyApp && defaults.bool(forKey: Self.pauseWhenStillKey)
+        self.fallbackRetryDelay = fallbackRetryDelay
+        self.restingPoint = self.isStudyApp ? nil : defaults.data(forKey: Self.restingPointKey)
+            .flatMap { try? NSKeyedUnarchiver.unarchivedObject(ofClass: CLLocation.self, from: $0) }
+        self.missedWalks = self.isStudyApp ? [] : defaults.data(forKey: Self.missedWalksKey)
+            .flatMap { try? JSONDecoder().decode([MissedWalk].self, from: $0) } ?? []
         self.makeStationarySource = makeStationarySource
         super.init()
         manager.delegate                           = self
@@ -194,6 +230,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         guard !isStudyApp, enabled != pauseWhenStill else { return }
         pauseWhenStill = enabled
         defaults.set(enabled, forKey: Self.pauseWhenStillKey)
+        if !enabled { setRestingPoint(nil) }
         restartIfAuthorized()
     }
 
@@ -213,20 +250,83 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         sessionStartedAt = nil
     }
 
-    /// Normal Fog is never left without a tracker: legacy takes over until the next return
-    /// to the foreground retries the live source.
+    /// Normal Fog is never left without a tracker: legacy takes over, and the live source is
+    /// retried once the phone has stayed put for `fallbackRetryDelay`, or on the next return
+    /// to the foreground.
     private func fallBackToLegacy() {
         liveSourceFailed = true
+        fallbackAnchor = nil
+        scheduleFallbackRetry()
         startTracking()
     }
 
-    /// A significant-change fix far from the last live sample, while the live source still
-    /// reports the phone as still, means the walking resume was missed.
-    private func showsMissedResume(_ fix: CLLocation?) -> Bool {
-        guard !isStudyApp, studyLocationSource == .liveUpdates, studyStationary == true,
-              let fix, let last = currentLocation, fix.timestamp > last.timestamp,
-              fix.horizontalAccuracy >= 0 else { return false }
-        return fix.distance(from: last) > max(250, fix.horizontalAccuracy)
+    private func scheduleFallbackRetry() {
+        fallbackRetry?.cancel()
+        let delay = fallbackRetryDelay
+        fallbackRetry = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled, let self else { return }
+            self.fallbackRetry = nil
+            guard self.liveSourceFailed, self.manager.authorizationStatus == .authorizedAlways else { return }
+            self.diagnostics.recordLifecycle("live_source_retry", detail: nil)
+            // The phone has stayed near the last accurate legacy fix, so it is the resting
+            // point. Without one, a missed walk could not trigger the fallback again.
+            if let rest = self.fallbackAnchor { self.setRestingPoint(rest) }
+            self.liveSourceFailed = false
+            self.startTracking()
+        }
+    }
+
+    private func cancelFallbackRetry() {
+        fallbackRetry?.cancel()
+        fallbackRetry = nil
+    }
+
+    /// A significant-change fix at least 500 m from the resting point, while the live source
+    /// has not reported movement, means iOS missed the start of a walk. The fix's own error
+    /// radius is ignored, since it is often 1-2 km; a false alarm costs only a few minutes of
+    /// legacy tracking, and the first accurate fix decides whether a walk is logged.
+    private func showsMissedWalk(_ fix: CLLocation?) -> Bool {
+        guard !isStudyApp, studyLocationSource == .liveUpdates, studyStationary != false,
+              let fix, let rest = restingPoint,
+              fix.timestamp > rest.timestamp, fix.horizontalAccuracy >= 0 else { return false }
+        return fix.distance(from: rest) >= 500
+    }
+
+    private func setRestingPoint(_ fix: CLLocation?) {
+        guard !isStudyApp, fix != restingPoint else { return }
+        restingPoint = fix
+        if let fix, let data = try? NSKeyedArchiver.archivedData(withRootObject: fix, requiringSecureCoding: true) {
+            defaults.set(data, forKey: Self.restingPointKey)
+        } else {
+            defaults.removeObject(forKey: Self.restingPointKey)
+        }
+    }
+
+    /// Normal Fog's bookkeeping for each recorded fix. `still` is the live source's report;
+    /// legacy fixes pass false.
+    private func noteRecordedFix(_ fix: CLLocation, still: Bool) {
+        guard !isStudyApp, (0...100).contains(fix.horizontalAccuracy) else { return }
+        if liveSourceFailed, fallbackRetry != nil,
+           fallbackAnchor.map({ fix.distance(from: $0) > 100 }) ?? true {
+            fallbackAnchor = fix
+            scheduleFallbackRetry()
+        }
+        // No route is filled in between samples, so the first accurate fix more than 200 m
+        // from where the phone rested shows iOS missed the start of the walk that led here,
+        // whether a significant-change fix or a late resume ended the pause.
+        if let rest = restingPoint, fix.timestamp > rest.timestamp, fix.distance(from: rest) > 200 {
+            recordMissedWalk(MissedWalk(detectedAt: fix.timestamp, minimumDistance: fix.distance(from: rest)))
+        }
+        setRestingPoint(still ? fix : nil)
+    }
+
+    private func recordMissedWalk(_ walk: MissedWalk) {
+        missedWalks = (missedWalks + [walk]).filter {
+            walk.detectedAt.timeIntervalSince($0.detectedAt) < Self.missedWalkRetention
+        }
+        defaults.set(try? JSONEncoder().encode(missedWalks), forKey: Self.missedWalksKey)
+        diagnostics.recordLifecycle("missed_walk", detail: "\(Int(walk.minimumDistance))")
     }
 
     /// The map consumer is changed synchronously with the manager, including
@@ -307,7 +407,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         stopStudyConsumers()
         // Normal Fog keeps the low-power significant-change service so iOS relaunches the
         // app if it is terminated while paused. Its coarse fixes are never recorded; one
-        // far from the last live sample triggers the legacy fallback (`showsMissedResume`).
+        // far from the resting point triggers the legacy fallback (`showsMissedWalk`).
         if !isStudyApp {
             manager.startMonitoringSignificantLocationChanges()
             isPaused = false
@@ -346,6 +446,11 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
                 diagnostics.recordLifecycle("live_stationary", detail: "\(stationary)")
                 studyStationary = stationary
                 studySourceStatus = stationary ? "Framework reports stationary" : "Framework reports nonstationary"
+                // The last recorded fix is where the phone rests; a fresh fix below replaces it.
+                // A relaunched app has none yet and keeps the saved resting point.
+                if stationary, let currentLocation, (0...100).contains(currentLocation.horizontalAccuracy) {
+                    setRestingPoint(currentLocation)
+                }
             }
             if isPaused != stationary { isPaused = stationary }
             guard let location else { return }
@@ -363,6 +468,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
             lastLiveSampleAt = location.timestamp
             diagnostics.recordBatch([location], receivedAt: receivedAt, sessionStartedAt: sessionStartedAt)
             currentLocation = location
+            noteRecordedFix(location, still: stationary)
             onLocationUpdate?(location)
         }
     }
@@ -384,6 +490,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         guard manager.authorizationStatus == .authorizedAlways else { return }
         diagnostics.recordLifecycle(reason.rawValue, detail: studyLocationSource.rawValue)
         liveSourceFailed = false
+        cancelFallbackRetry()
         // Legacy re-asserts its updates below. Give normal Fog's live source the same safety
         // net by replacing a sequence that may have stalled while backgrounded.
         if !isStudyApp, reason == .foreground {
@@ -449,7 +556,8 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         let epoch = callbackEpoch.withLock { $0 }
         Task { @MainActor [weak self] in
             guard let self else { return }
-            if epoch == self.callbackEpoch.withLock({ $0 }), self.showsMissedResume(locations.last) {
+            if epoch == self.callbackEpoch.withLock({ $0 }), self.showsMissedWalk(locations.last) {
+                self.diagnostics.recordLifecycle("missed_walk_suspected", detail: nil)
                 return self.fallBackToLegacy()
             }
             guard !self.isStudyTrackingDisabled,
@@ -468,6 +576,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
             guard let location = locations.last else { return }
             self.currentLocation = location
             self.isPaused = false
+            self.noteRecordedFix(location, still: false)
             self.onLocationUpdate?(location)
         }
     }

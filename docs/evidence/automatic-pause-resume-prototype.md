@@ -131,13 +131,19 @@ differs from the Study arm in three ways: the blue dot and follow stay available
 foreground, significant-change monitoring keeps running as a relaunch safety net with its
 coarse fixes left unrecorded, and legacy tracking takes over when the live source cannot
 run (no Always permission, an ended or blocked sequence) or when a significant-change fix
-far from the last live sample shows a missed resume. Each return to the foreground replaces
-the live sequence and retries it after a fallback. The switch shows whether the framework currently reports the phone as still,
-and the map's Paused label appears while it does.
+at least 500 m from the resting point shows a missed walk. After a fallback the live source
+is retried once the phone has stayed within 100 m for five minutes, and each return to the
+foreground replaces the live sequence. Settings lists the past week's missed walks, each with
+the straight-line distance from the resting point to the first accurate fix afterward. The
+switch shows whether the framework currently reports the phone as still, and the map's
+Paused label appears while it does.
 
 Software evidence: nine added `StationaryLocationSourceTests` cover the default, Study
 isolation, persisted start, the retained dot and safety net, unrecorded coarse fixes,
 switching both ways, permission loss and regrant, foreground replacement, and the ended,
-blocked and missed-resume fallbacks.
+blocked and missed-walk fallbacks; the missed-walk test also checks the 500 m threshold
+and the logged distance. Six more cover a coarse false alarm, a relaunch using the saved
+resting point, a late resume, turning the switch off, the one-week log, and the retry after
+the phone stays put.
 Simulated events do not show that a locked phone resumes at the start of a walk, and no
 battery saving has been measured. Both are left to ordinary use.

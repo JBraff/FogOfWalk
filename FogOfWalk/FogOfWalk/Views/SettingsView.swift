@@ -53,10 +53,26 @@ struct SettingsView: View {
                                 .foregroundStyle(.secondary)
                                 .accessibilityIdentifier("pauseWhenStillStatus")
                         }
+                        let missedWalks = locationService.recentMissedWalks()
+                        if locationService.pauseWhenStill || !missedWalks.isEmpty {
+                            if missedWalks.isEmpty {
+                                Text("No missed walks in the past 7 days.")
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                Text("Missed walks in the past 7 days")
+                                ForEach(missedWalks) { walk in
+                                    LabeledContent(
+                                        walk.detectedAt.formatted(date: .abbreviated, time: .shortened),
+                                        value: "at least " + Measurement(value: walk.minimumDistance, unit: UnitLength.meters)
+                                            .formatted(.measurement(width: .abbreviated, usage: .road))
+                                    )
+                                }
+                            }
+                        }
                     } header: {
                         Text("Battery")
                     } footer: {
-                        Text("Stops locating while your phone is still and starts again when you move, which should use less battery. This is experimental: if the start of a walk goes missing from the map, turn it off.")
+                        Text("Stops locating while your phone is still and starts again when you move, which should use less battery. This is experimental. A missed walk is one whose start iOS didn't record. Its time is when tracking caught up, and its distance is a straight line, so the walk was at least that long.")
                     }
                 }
 

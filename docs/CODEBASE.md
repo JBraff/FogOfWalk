@@ -179,10 +179,21 @@ from Study's arm. The blue dot and follow stay, because the map already drops it
 request in the background. Significant-change monitoring stays on so iOS relaunches the app if
 it is terminated while paused; its coarse fixes are not recorded. And the app is never left
 without a tracker. Legacy tracking runs instead without Always permission, when the sequence
-ends or reports that it cannot deliver (`blocked`), and when a significant-change fix lands far
-from the last live sample while the source still reports the phone as still
-(`showsMissedResume`). Each return to the foreground replaces the live sequence, in case it
-stalled, and retries it after a fallback. Study ignores the key and keeps none of these.
+ends or reports that it cannot deliver (`blocked`), and when a significant-change fix lands at
+least 500 m from the resting point (`showsMissedWalk`), whatever its error radius, while the
+source has not reported movement. The resting point is the last accurate recorded fix once the
+source reports the phone as still, cleared when the switch is turned off; it is saved under
+`com.fogofwalk.pauseWhenStill.restingPoint`, so a relaunched process can still compare against
+it. After a fallback, the live source is retried once legacy fixes have stayed within 100 m for
+`fallbackRetryDelay` (5 minutes), with the last of them as the resting point, and on each
+return to the foreground, which also replaces a sequence that may have stalled. Study ignores the key and keeps none of these.
+
+Missed walks: the first accurate fix (error at most 100 m) from either source that lands more
+than 200 m from the resting point is logged as a `MissedWalk`, with its time and the straight-line
+distance, since no route is filled in between samples. This catches both a significant-change
+fallback and a late resume, and an accurate fix near the resting point clears a coarse false
+alarm. The log is kept for a week under `com.fogofwalk.pauseWhenStill.missedWalks`, and
+Settings lists it under the switch.
 
 The setting lives on `LocationService`, not `GridSettings`, because the source must be chosen
 at launch before any view exists.

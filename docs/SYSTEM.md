@@ -171,8 +171,10 @@ Normal Fog offers the same source as **Pause When Still** in Settings, off by de
 ordinary use can show whether iOS pauses while the phone is still and catches the start
 of the next walk. With it on, the blue dot and follow stay available, significant-change
 monitoring keeps running as a relaunch safety net, and legacy tracking takes over whenever
-the live source cannot run or appears to have missed a walk, until the app next returns to
-the foreground. Whether this saves battery is not measured. See the
+the live source cannot run or appears to have missed a walk, until the phone has stayed put
+for five minutes or the app next returns to the foreground. Settings lists the past week's
+missed walks with a straight-line minimum distance for each. Whether this saves battery is
+not measured. See the
 [prototype record](evidence/automatic-pause-resume-prototype.md) for the focused
 trial and evidence limits.
 
