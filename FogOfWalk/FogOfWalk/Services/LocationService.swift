@@ -92,15 +92,18 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     @ObservationIgnored private var restingPoint: CLLocation?
     static let restingPointKey = "com.fogofwalk.pauseWhenStill.restingPoint"
     /// The resting point was not reported by the running live source: it came from a fallback
-    /// retry, a fix from before the source started, or from before a restart or a loss of
+    /// retry, a fix the live source did not record, or from before a restart or a loss of
     /// Always permission, when nothing was tracking. It arms the significant-change fallback
     /// but never logs a missed walk.
     @ObservationIgnored private var restingPointIsAssumed = false
     static let restingPointAssumedKey = "com.fogofwalk.pauseWhenStill.restingPointAssumed"
     static let restingPointBootKey = "com.fogofwalk.pauseWhenStill.restingPointBoot"
+    /// The live source recorded `currentLocation` and has been the source ever since. A
+    /// foreground replacement keeps it; a change of source clears it.
+    @ObservationIgnored private var lastFixIsLive = false
     /// How long an on-time resume may take to deliver its first fix. At driving speed that fix
-    /// can already be more than 200 m away, so a faster fix must be at least this many seconds
-    /// of travel from the resting point to count as a miss.
+    /// can already be more than 200 m away, so a faster live fix must be at least this many
+    /// seconds of travel from the resting point to count as a miss.
     static let resumeAllowance: TimeInterval = 60
     /// Missed walks, oldest first. Only the past week is kept.
     private(set) var missedWalks: [MissedWalk]
@@ -286,6 +289,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         }
         locationSource = wanted
         sessionStartedAt = nil
+        lastFixIsLive = false
     }
 
     /// Normal Fog is never left without a tracker: legacy takes over, and the live source is
@@ -354,9 +358,10 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         Date().timeIntervalSinceReferenceDate - uptime()
     }
 
-    /// Normal Fog's bookkeeping for each recorded fix. `still` is the live source's report;
-    /// legacy fixes pass false.
-    private func noteRecordedFix(_ fix: CLLocation, still: Bool) {
+    /// Normal Fog's bookkeeping for each recorded fix. `live` is whether the live source
+    /// delivered it, and `still` is that source's report; legacy fixes pass false for both.
+    private func noteRecordedFix(_ fix: CLLocation, live: Bool, still: Bool) {
+        lastFixIsLive = live
         guard !isStudyApp, (0...100).contains(fix.horizontalAccuracy) else { return }
         if liveSourceFailed, fallbackRetry != nil,
            fallbackAnchor.map({ fix.distance(from: $0) > 100 }) ?? true {
@@ -366,8 +371,10 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         // No route is filled in between samples, so the first accurate fix more than 200 m
         // from where the live source reported the phone still shows iOS missed the start of
         // the walk or drive that led here, whether a significant-change fix or a late resume
-        // ended the pause. A faster fix must also be farther than `resumeAllowance` of travel.
-        let speed = fix.speed.isFinite ? max(fix.speed, 0) : 0
+        // ended the pause. A faster live fix must also be farther than `resumeAllowance` of
+        // travel, since it may be an on-time resume. A legacy fix here follows a fallback, so
+        // the start was already missed and it gets no allowance.
+        let speed = live && fix.speed.isFinite ? max(fix.speed, 0) : 0
         if let rest = restingPoint, !restingPointIsAssumed, fix.timestamp > rest.timestamp,
            fix.distance(from: rest) > max(200, speed * Self.resumeAllowance) {
             recordMissedWalk(MissedWalk(detectedAt: fix.timestamp, minimumDistance: fix.distance(from: rest)))
@@ -503,11 +510,11 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
                 liveStationary = stationary
                 studySourceStatus = stationary ? "Framework reports stationary" : "Framework reports nonstationary"
                 // The last recorded fix is where the phone rests; a fresh fix below replaces it.
-                // A relaunched app has none yet and keeps the saved resting point. A fix from
-                // before this source started, such as a retry's last legacy fix before the
+                // A relaunched app has none yet and keeps the saved resting point. A fix the
+                // live source did not record, such as a retry's last legacy fix before the
                 // phone went underground, is only assumed and never replaces a resting point.
                 if stationary, let currentLocation, (0...100).contains(currentLocation.horizontalAccuracy) {
-                    if sessionStartedAt.map({ currentLocation.timestamp >= $0 }) ?? false {
+                    if lastFixIsLive {
                         setRestingPoint(currentLocation)
                     } else if restingPoint == nil {
                         setRestingPoint(currentLocation, assumed: true)
@@ -530,7 +537,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
             lastLiveSampleAt = location.timestamp
             diagnostics.recordBatch([location], receivedAt: receivedAt, sessionStartedAt: sessionStartedAt)
             currentLocation = location
-            noteRecordedFix(location, still: stationary)
+            noteRecordedFix(location, live: true, still: stationary)
             onLocationUpdate?(location)
         }
     }
@@ -646,7 +653,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
             guard let location = locations.last else { return }
             self.currentLocation = location
             self.isPaused = false
-            self.noteRecordedFix(location, still: false)
+            self.noteRecordedFix(location, live: false, still: false)
             self.onLocationUpdate?(location)
         }
     }

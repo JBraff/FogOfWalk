@@ -199,12 +199,13 @@ than 200 m from the resting point is logged as a `MissedWalk`, with its time and
 distance, since no route is filled in between samples. This catches both a significant-change
 fallback and a late resume, and an accurate fix near the resting point clears a coarse false
 alarm. A resting point the running live source did not report is only assumed: one from a
-retry, which may be where the phone went underground, a fix from before the source started, or
+retry, which may be where the phone went underground, a fix the live source did not record, or
 one from before a restart or a loss of Always permission, when nothing was tracking. It arms the
 significant-change fallback but logs nothing until the live source reports the phone still with
 a fresh fix. An on-time resume at the start of a drive can already be more than 200 m away, so
-a faster fix must also be farther than its speed covers in `resumeAllowance` (60 seconds); a
-missed drive of a kilometre or more is still logged. The log is kept for a week under
+a faster live fix must also be farther than its speed covers in `resumeAllowance` (60 seconds),
+which is 1.5 km at 25 m/s; a fix with no speed is judged at 200 m. A legacy fix after a
+fallback gets no allowance, since the start was already missed. The log is kept for a week under
 `com.fogofwalk.pauseWhenStill.missedWalks`, and Settings lists it under the switch.
 
 The setting lives on `LocationService`, not `GridSettings`, because the source must be chosen

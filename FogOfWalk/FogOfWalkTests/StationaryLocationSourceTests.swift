@@ -738,6 +738,41 @@ final class StationaryLocationSourceTests: XCTestCase {
         }
     }
 
+    func testAMissedDriveFoundByTheFallbackIsLoggedAtAnySpeed() async {
+        let h = await MainActor.run { () -> LiveTestHarness in
+            let h = LiveTestHarness(isStudyApp: false, pauseWhenStill: true)
+            h.service.requestPermissionAndStart()
+            h.source.emit(location: sample(latitude: 40), stationary: true)
+            h.service.locationManager(CLLocationManager(), didUpdateLocations: [
+                sample(latitude: 40.01, time: Date().addingTimeInterval(1), accuracy: 1_000)])
+            return h
+        }
+        try? await Task.sleep(for: .milliseconds(30))
+        await MainActor.run {
+            XCTAssertEqual(h.service.locationSource, .legacy)
+            // About 2 km away at motorway speed: less than a minute of travel, but the live
+            // source never resumed, so this is no on-time resume.
+            h.service.locationManager(CLLocationManager(), didUpdateLocations: [
+                sample(latitude: 40.018, time: Date().addingTimeInterval(2), accuracy: 10, speed: 35)])
+        }
+        try? await Task.sleep(for: .milliseconds(30))
+        await MainActor.run { XCTAssertEqual(h.service.missedWalks.count, 1) }
+    }
+
+    func testARestReportedAfterAForegroundReplacementStillLogsAMissedWalk() async {
+        await MainActor.run {
+            let h = LiveTestHarness(isStudyApp: false, pauseWhenStill: true)
+            h.service.requestPermissionAndStart()
+            h.source.emit(location: sample(latitude: 40), stationary: false)
+            h.clock.uptime += LocationService.foregroundReplacementAge
+            h.service.restartIfAuthorized(reason: .foreground)
+            // The new source reports the phone still before delivering a fix of its own.
+            h.source.emit(stationary: true)
+            h.source.emit(location: sample(latitude: 40.01), stationary: false)
+            XCTAssertEqual(h.service.missedWalks.count, 1, "The live source recorded the rest")
+        }
+    }
+
     func testEndedLiveSourceFallsBackToLegacyAndForegroundRetries() async {
         await MainActor.run {
             let h = LiveTestHarness(isStudyApp: false, pauseWhenStill: true)
