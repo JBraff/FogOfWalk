@@ -52,9 +52,9 @@ final class StationaryLocationSourceTests: XCTestCase {
     func testPersistedLiveStartsOnceAcrossLaunchAndForegroundRearm() async {
         await MainActor.run {
             let h = LiveTestHarness(persistedSource: "liveUpdates")
-            h.service.restartIfAuthorized() // app-init background restoration path
+            h.service.restartIfAuthorized(reason: .foreground) // app-init background restoration path
             h.service.requestPermissionAndStart() // SwiftUI task
-            h.service.restartIfAuthorized()
+            h.service.restartIfAuthorized(reason: .foreground)
             XCTAssertEqual(h.factory.sources.count, 1)
             XCTAssertFalse(h.manager.didCallStartUpdatingLocation)
             XCTAssertFalse(h.manager.didCallStartMonitoringSignificantLocationChanges)
@@ -65,7 +65,7 @@ final class StationaryLocationSourceTests: XCTestCase {
         await MainActor.run {
             let h = LiveTestHarness(persistedSource: "liveUpdates", disabled: true)
             h.service.requestPermissionAndStart()
-            h.service.restartIfAuthorized()
+            h.service.restartIfAuthorized(reason: .foreground)
             XCTAssertTrue(h.factory.sources.isEmpty)
             XCTAssertTrue(h.service.setStudyTrackingDisabled(false))
             XCTAssertEqual(h.factory.sources.count, 1)
@@ -82,7 +82,7 @@ final class StationaryLocationSourceTests: XCTestCase {
             XCTAssertEqual(h.service.liveStationary, true)
             XCTAssertTrue(h.service.isPaused)
             XCTAssertEqual(h.source.stops, 0)
-            h.service.restartIfAuthorized()
+            h.service.restartIfAuthorized(reason: .foreground)
             XCTAssertEqual(h.factory.sources.count, 1)
             XCTAssertEqual(h.service.liveStationary, true)
             // A nonstationary event without a fix does not claim fresh delivery.
@@ -204,7 +204,7 @@ final class StationaryLocationSourceTests: XCTestCase {
         let h = await MainActor.run { () -> LiveTestHarness in
             let h = LiveTestHarness(persistedSource: "liveUpdates", status: .authorizedWhenInUse)
             h.service.requestPermissionAndStart()
-            h.service.restartIfAuthorized()
+            h.service.restartIfAuthorized(reason: .foreground)
             h.service.locationManagerDidChangeAuthorization(CLLocationManager())
             return h
         }
@@ -223,7 +223,7 @@ final class StationaryLocationSourceTests: XCTestCase {
             h.service.requestPermissionAndStart()
             let source = h.source
             h.service.setStudyTrackingDisabled(true)
-            h.service.restartIfAuthorized()
+            h.service.restartIfAuthorized(reason: .foreground)
             source.emit(location: sample(), stationary: false)
             XCTAssertEqual(source.stops, 1)
             XCTAssertEqual(h.factory.sources.count, 1)
@@ -244,7 +244,7 @@ final class StationaryLocationSourceTests: XCTestCase {
             XCTAssertFalse(h.manager.didCallStartUpdatingLocation)
             source.emit(location: sample(), stationary: false)
             XCTAssertNil(h.service.currentLocation)
-            h.service.restartIfAuthorized()
+            h.service.restartIfAuthorized(reason: .foreground)
             XCTAssertEqual(h.factory.sources.count, 2)
             h.source.emit(location: sample(), stationary: false)
             XCTAssertNotNil(h.service.currentLocation)
@@ -395,7 +395,9 @@ final class StationaryLocationSourceTests: XCTestCase {
         await MainActor.run {
             XCTAssertTrue(h.factory.sources.isEmpty)
             XCTAssertTrue(h.manager.didCallStartUpdatingLocation, "While Using still records in the foreground")
-            XCTAssertEqual(h.service.pauseWhenStillStatus, "Needs Always location permission.")
+            XCTAssertEqual(h.service.pauseWhenStillStatus,
+                           "Needs Always location access. Tracking only while the app is open.")
+            XCTAssertTrue(h.service.pauseWhenStillNeedsAlways)
             h.manager.authorizationStatus = .authorizedAlways
             h.service.locationManagerDidChangeAuthorization(CLLocationManager())
         }
@@ -420,7 +422,8 @@ final class StationaryLocationSourceTests: XCTestCase {
             h.service.requestPermissionAndStart()
             let stalled = h.source
             stalled.emit(stationary: true)
-            h.service.restartIfAuthorized()
+            h.clock.uptime += LocationService.foregroundReplacementAge
+            h.service.restartIfAuthorized(reason: .foreground)
             XCTAssertEqual(stalled.stops, 1)
             XCTAssertEqual(h.factory.sources.count, 2)
             XCTAssertFalse(h.service.isPaused)
@@ -428,6 +431,44 @@ final class StationaryLocationSourceTests: XCTestCase {
             XCTAssertNil(h.service.currentLocation, "The replaced sequence cannot deliver")
             h.source.emit(location: sample(), stationary: false)
             XCTAssertNotNil(h.service.currentLocation)
+        }
+    }
+
+    func testColdLaunchKeepsTheLiveSourceThroughTheFirstForeground() async {
+        await MainActor.run {
+            let h = LiveTestHarness(isStudyApp: false, pauseWhenStill: true)
+            h.service.restartIfAuthorized(reason: .launch)
+            h.clock.uptime += 2
+            h.service.restartIfAuthorized(reason: .foreground)
+            h.service.requestPermissionAndStart()
+            XCTAssertEqual(h.factory.sources.count, 1)
+            XCTAssertEqual(h.source.stops, 0, "The launch's source must not be replaced moments later")
+        }
+    }
+
+    func testTurningTheSwitchIsLoggedAsASettingChangeNotAForeground() async {
+        await MainActor.run {
+            let h = LiveTestHarness(isStudyApp: false)
+            h.service.requestPermissionAndStart()
+            h.service.setPauseWhenStill(true)
+            h.service.setPauseWhenStill(false)
+            XCTAssertEqual(h.diagnostics.lifecycle.filter { ["launch_rearm", "foreground_rearm", "setting_rearm"].contains($0) },
+                           ["setting_rearm", "setting_rearm"])
+        }
+    }
+
+    func testSettingsOffersAlwaysOnlyWhileTheSwitchIsOnUnderWhileUsing() async {
+        await MainActor.run {
+            let h = LiveTestHarness(isStudyApp: false, status: .authorizedWhenInUse)
+            XCTAssertFalse(h.service.pauseWhenStillNeedsAlways)
+            h.service.setPauseWhenStill(true)
+            XCTAssertTrue(h.service.pauseWhenStillNeedsAlways)
+            XCTAssertTrue(h.factory.sources.isEmpty)
+            h.service.setPauseWhenStill(false)
+            XCTAssertFalse(h.service.pauseWhenStillNeedsAlways)
+
+            let denied = LiveTestHarness(isStudyApp: false, pauseWhenStill: true, status: .denied)
+            XCTAssertFalse(denied.service.pauseWhenStillNeedsAlways, "The map banner covers denied access")
         }
     }
 
@@ -623,7 +664,7 @@ final class StationaryLocationSourceTests: XCTestCase {
             XCTAssertEqual(h.service.pauseWhenStillStatus, "Unavailable right now. Tracking continuously instead.")
             XCTAssertEqual(h.factory.sources.count, 1)
 
-            h.service.restartIfAuthorized()
+            h.service.restartIfAuthorized(reason: .foreground)
             XCTAssertEqual(h.factory.sources.count, 2)
             XCTAssertEqual(h.service.locationSource, .liveUpdates)
         }
@@ -652,6 +693,7 @@ private final class LiveTestHarness {
     let factory = LiveTestSourceFactory()
     let diagnostics = LiveTestDiagnostics()
     let defaults: UserDefaults
+    let clock = LiveTestClock()
     let service: LocationService
     var source: LiveTestSource { factory.sources.last! }
 
@@ -665,10 +707,16 @@ private final class LiveTestHarness {
         defaults.set(pauseWhenStill, forKey: LocationService.pauseWhenStillKey)
         manager.authorizationStatus = status
         let factory = self.factory
+        let clock = self.clock
         service = LocationService(manager: manager, diagnostics: diagnostics, isStudyApp: isStudyApp,
                                   defaults: defaults, fallbackRetryDelay: retryDelay,
-                                  makeStationarySource: { factory.make() })
+                                  uptime: { clock.uptime }, makeStationarySource: { factory.make() })
     }
+}
+
+@MainActor
+private final class LiveTestClock {
+    var uptime: TimeInterval = 0
 }
 
 @MainActor
@@ -702,7 +750,8 @@ private final class LiveTestDiagnostics: LocationDiagnosticRecording {
     var isCapturing = false
     var batches: [[CLLocation]] = []
     var downstream: [CellID] = []
-    func recordLifecycle(_ name: String, detail: String?) {}
+    var lifecycle: [String] = []
+    func recordLifecycle(_ name: String, detail: String?) { lifecycle.append(name) }
     func recordBatch(_ locations: [CLLocation], receivedAt: Date, sessionStartedAt: Date?) { batches.append(locations) }
     func recordDownstream(cell: CellID, isNew: Bool, discoveries: Int, dayRollover: Bool) { downstream.append(cell) }
 }

@@ -53,6 +53,10 @@ struct SettingsView: View {
                                 .foregroundStyle(.secondary)
                                 .accessibilityIdentifier("pauseWhenStillStatus")
                         }
+                        if locationService.pauseWhenStillNeedsAlways {
+                            Button("Open Settings to Allow Always", action: openAppSettings)
+                            .accessibilityIdentifier("pauseWhenStillOpenSettings")
+                        }
                         let missedWalks = locationService.recentMissedWalks()
                         if locationService.pauseWhenStill || !missedWalks.isEmpty {
                             if missedWalks.isEmpty {

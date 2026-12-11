@@ -186,7 +186,12 @@ source reports the phone as still, cleared when the switch is turned off; it is 
 `com.fogofwalk.pauseWhenStill.restingPoint`, so a relaunched process can still compare against
 it. After a fallback, the live source is retried once legacy fixes have stayed within 100 m for
 `fallbackRetryDelay` (5 minutes), with the last of them as the resting point, and on each
-return to the foreground, which also replaces a sequence that may have stalled. Study ignores the key and keeps none of these.
+return to the foreground. A return to the foreground also replaces a sequence that may have
+stalled, but only one started at least `foregroundReplacementAge` (30 seconds) earlier, so the
+first activation after a cold launch keeps the source the launch started; the age uses system
+uptime, so a clock change cannot affect it. Settings shows an Open Settings button while the
+switch is on under While Using, since iOS shows the Always prompt only once. Switch changes are logged as `setting_rearm`, not `foreground_rearm`. Study
+ignores the key and keeps none of these.
 
 Missed walks: the first accurate fix (error at most 100 m) from either source that lands more
 than 200 m from the resting point is logged as a `MissedWalk`, with its time and the straight-line

@@ -1,5 +1,12 @@
 import SwiftUI
 
+/// Opens this app's page in the Settings app, where location access is chosen.
+func openAppSettings() {
+    if let url = URL(string: UIApplication.openSettingsURLString) {
+        UIApplication.shared.open(url)
+    }
+}
+
 /// A top-of-screen banner for a location-permission problem: location denied, or
 /// "While Using" granted without "Always". "Open Settings" deep-links to the app's settings.
 struct LocationPermissionBanner: View {
@@ -37,11 +44,7 @@ struct LocationPermissionBanner: View {
                     .foregroundStyle(.white.opacity(0.9))
                     .fixedSize(horizontal: false, vertical: true)
 
-                Button("Open Settings") {
-                    if let url = URL(string: UIApplication.openSettingsURLString) {
-                        UIApplication.shared.open(url)
-                    }
-                }
+                Button("Open Settings", action: openAppSettings)
                 .font(.caption.bold())
                 .foregroundStyle(.white)
                 .padding(.horizontal, 12)

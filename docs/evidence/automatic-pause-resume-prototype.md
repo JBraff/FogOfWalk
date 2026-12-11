@@ -133,8 +133,9 @@ coarse fixes left unrecorded, and legacy tracking takes over when the live sourc
 run (no Always permission, an ended or blocked sequence) or when a significant-change fix
 at least 500 m from the resting point shows a missed walk. After a fallback the live source
 is retried once the phone has stayed within 100 m for five minutes, and each return to the
-foreground replaces the live sequence. Settings lists the past week's missed walks, each with
-the straight-line distance from the resting point to the first accurate fix afterward. The
+foreground replaces a live sequence older than 30 seconds. Under While Using, Settings shows
+an Open Settings button below the switch. Settings lists the past week's missed walks, each
+with the straight-line distance from the resting point to the first accurate fix afterward. The
 switch shows whether the framework currently reports the phone as still, and the map's
 Paused label appears while it does.
 
@@ -144,6 +145,8 @@ switching both ways, permission loss and regrant, foreground replacement, and th
 blocked and missed-walk fallbacks; the missed-walk test also checks the 500 m threshold
 and the logged distance. Six more cover a coarse false alarm, a relaunch using the saved
 resting point, a late resume, turning the switch off, the one-week log, and the retry after
-the phone stays put.
+the phone stays put. Three more cover keeping the source through a cold launch's first
+foreground, logging switch changes as settings changes, and offering Open Settings under
+While Using.
 Simulated events do not show that a locked phone resumes at the start of a walk, and no
 battery saving has been measured. Both are left to ordinary use.

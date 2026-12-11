@@ -76,6 +76,13 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     /// stayed within 100 m of `fallbackAnchor` for `fallbackRetryDelay`.
     private let fallbackRetryDelay: Duration
     @ObservationIgnored private var fallbackRetry: Task<Void, Never>?
+    /// A monotonic clock, so changing the phone's time cannot affect the age check below.
+    private let uptime: @MainActor () -> TimeInterval
+    /// When the running live source started, on `uptime`. A return to the foreground replaces
+    /// only a source older than `foregroundReplacementAge`, so the first activation after a
+    /// launch keeps the source the launch just started.
+    @ObservationIgnored private var liveSourceStartedAt: TimeInterval?
+    static let foregroundReplacementAge: TimeInterval = 30
     @ObservationIgnored private var fallbackAnchor: CLLocation?
     /// The last recorded fix while the live source reports the phone as still, kept until the
     /// next accurate fix. It is saved so a relaunch from a significant-change event can still
@@ -97,9 +104,13 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     var pauseWhenStillStatus: String? {
         guard !isStudyApp, pauseWhenStill else { return nil }
         guard locationSource == .liveUpdates else {
-            return authorizationStatus == .authorizedAlways
-                ? "Unavailable right now. Tracking continuously instead."
-                : "Needs Always location permission."
+            switch authorizationStatus {
+            case .authorizedAlways: return "Unavailable right now. Tracking continuously instead."
+            #if os(iOS)
+            case .authorizedWhenInUse: return "Needs Always location access. Tracking only while the app is open."
+            #endif
+            default: return "Needs Always location access."
+            }
         }
         switch liveStationary {
         case true?:  return "Paused: your phone is still."
@@ -155,6 +166,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         isStudyApp: Bool? = nil,
         defaults: UserDefaults = .standard,
         fallbackRetryDelay: Duration = .seconds(300),
+        uptime: @escaping @MainActor () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
         makeStationarySource: @escaping @MainActor () -> StationaryLocationSource = { LiveStationaryLocationSource() }
     ) {
         self.manager = manager
@@ -165,6 +177,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         self.locationSource = self.isStudyApp ? LocationSource.selected(in: defaults) : .legacy
         self.pauseWhenStill = !self.isStudyApp && defaults.bool(forKey: Self.pauseWhenStillKey)
         self.fallbackRetryDelay = fallbackRetryDelay
+        self.uptime = uptime
         self.restingPoint = self.isStudyApp ? nil : defaults.data(forKey: Self.restingPointKey)
             .flatMap { try? NSKeyedUnarchiver.unarchivedObject(ofClass: CLLocation.self, from: $0) }
         self.missedWalks = self.isStudyApp ? [] : defaults.data(forKey: Self.missedWalksKey)
@@ -202,7 +215,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
             stopLocationConsumers()
         } else {
             applyMapLocation?(usesMapLocation)
-            restartIfAuthorized()
+            restartIfAuthorized(reason: .setting)
         }
         recordStudyTrackingState()
         return true
@@ -219,7 +232,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         sessionStartedAt = nil
         studyResumeStartedAt = Date()
         applyMapLocation?(usesMapLocation)
-        restartIfAuthorized()
+        restartIfAuthorized(reason: .setting)
         recordStudyTrackingState()
         return true
     }
@@ -231,7 +244,13 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         pauseWhenStill = enabled
         defaults.set(enabled, forKey: Self.pauseWhenStillKey)
         if !enabled { setRestingPoint(nil) }
-        restartIfAuthorized()
+        restartIfAuthorized(reason: .setting)
+    }
+
+    /// Pause When Still is on under While Using. iOS shows the Always prompt only once, and
+    /// the app already asks at launch, so Settings links to the app's location settings.
+    var pauseWhenStillNeedsAlways: Bool {
+        !isStudyApp && pauseWhenStill && needsAlwaysUpgrade
     }
 
     /// Normal Fog only: makes the active source match the switch, stopping the other one.
@@ -351,6 +370,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         callbackEpoch.withLock { $0 &+= 1 }
         stationarySource?.stop()
         stationarySource = nil
+        liveSourceStartedAt = nil
         liveStationary = nil
         lastLiveSampleAt = nil
         manager.stopUpdatingLocation()
@@ -414,6 +434,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         }
         let epoch = callbackEpoch.withLock { $0 }
         sessionStartedAt = Date()
+        liveSourceStartedAt = uptime()
         lastLiveSampleAt = nil
         studySourceStatus = "Waiting for framework update"
         let source = makeStationarySource()
@@ -474,10 +495,12 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     }
 
     /// Why `restartIfAuthorized` ran, recorded so Study captures can tell a launch
-    /// (possibly a scene-less background relaunch) from a return to the foreground.
+    /// (possibly a scene-less background relaunch) from a return to the foreground or a
+    /// changed setting.
     enum RearmReason: String {
         case launch = "launch_rearm"
         case foreground = "foreground_rearm"
+        case setting = "setting_rearm"
     }
 
     /// Re-arms already-authorized tracking at launch and when the app returns to the
@@ -485,15 +508,17 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     /// while backgrounded (e.g. a transient `didFailWithError`) without an authorization
     /// change to trigger a restart. Does nothing beyond re-asserting existing "Always"
     /// tracking — never requests permission.
-    func restartIfAuthorized(reason: RearmReason = .foreground) {
+    func restartIfAuthorized(reason: RearmReason) {
         guard !isStudyTrackingDisabled else { return }
         guard manager.authorizationStatus == .authorizedAlways else { return }
         diagnostics.recordLifecycle(reason.rawValue, detail: locationSource.rawValue)
         liveSourceFailed = false
         cancelFallbackRetry()
         // Legacy re-asserts its updates below. Give normal Fog's live source the same safety
-        // net by replacing a sequence that may have stalled while backgrounded.
-        if !isStudyApp, reason == .foreground {
+        // net by replacing a sequence that may have stalled while backgrounded. A source
+        // started moments ago, as at a cold launch, has not had time to stall.
+        if !isStudyApp, reason == .foreground,
+           liveSourceStartedAt.map({ uptime() - $0 >= Self.foregroundReplacementAge }) ?? true {
             stationarySource?.stop()
             stationarySource = nil
         }

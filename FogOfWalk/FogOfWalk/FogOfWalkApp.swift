@@ -76,7 +76,7 @@ struct FogOfWalkApp: App {
                     // backgrounded. `.task` above only fires once per process launch,
                     // so it won't catch this on a warm foreground.
                     if newPhase == .active {
-                        services.locationService.restartIfAuthorized()
+                        services.locationService.restartIfAuthorized(reason: .foreground)
                         // Catches a day rollover that happened while backgrounded, before
                         // any location update arrives, so the HUD is correct on first frame.
                         services.store.refreshForDayChangeIfNeeded()
