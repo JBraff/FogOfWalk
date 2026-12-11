@@ -21,7 +21,9 @@ blockers, and next actions; it does not replace these product documents.
   with the screen locked. Start with one focused idle-to-walk trial after software
   verification. Extensive battery-comparison trials are outside this delivery.
   The [Study prototype and focused trial](evidence/automatic-pause-resume-prototype.md)
-  records its supported source design, software evidence and phone procedure.
+  records its supported source design, software evidence and phone procedure. The focused
+  trial was replaced by a Pause When Still switch in the normal app, off by default, judged
+  by ordinary use.
 - [Location Energy and Reliable Resume](proposals/2026-10-09-location-energy-and-reliability.md)
   retains the earlier measurement-first study. Its measurement prerequisites and
   repetition matrix are superseded for current work. The original

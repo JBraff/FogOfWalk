@@ -41,6 +41,25 @@ struct SettingsView: View {
                     Text("Trail draws a line through the squares in the highlight, and Spotlight leaves them fully clear. On the map, tap the count to switch between discovered and visited squares, and use the range menu to pick Today, 7 days or 30 days. Show Landmarks puts the famous places you have found on the map. Boost Visited Areas draws visited squares larger when you zoom far out, so they stand out across a whole continent.")
                 }
 
+                if !locationService.isStudyApp {
+                    Section {
+                        Toggle("Pause When Still", isOn: Binding(
+                            get: { locationService.pauseWhenStill },
+                            set: { locationService.setPauseWhenStill($0) }
+                        ))
+                        .accessibilityIdentifier("pauseWhenStill")
+                        if let status = locationService.pauseWhenStillStatus {
+                            Text(status)
+                                .foregroundStyle(.secondary)
+                                .accessibilityIdentifier("pauseWhenStillStatus")
+                        }
+                    } header: {
+                        Text("Battery")
+                    } footer: {
+                        Text("Stops locating while your phone is still and starts again when you move, which should use less battery. This is experimental: if the start of a walk goes missing from the map, turn it off.")
+                    }
+                }
+
                 Section {
                     Button("Export Backup…") { exportBackup() }
 

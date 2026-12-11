@@ -57,9 +57,12 @@ context starts at `docs/README.md` and `docs/SYSTEM.md`.
 
 ## Study app rules
 
-- Normal Fog keeps legacy tracking whatever is persisted. `LocationService` ignores the
-  `locationStudy.*` defaults unless `isStudyApp`. Gate every Study behavior on `isStudyApp`
-  and test both identities (inject `isStudyApp:` in tests).
+- Normal Fog defaults to legacy tracking. `LocationService` ignores the `locationStudy.*`
+  defaults unless `isStudyApp`. Gate every Study behavior on `isStudyApp` and test both
+  identities (inject `isStudyApp:` in tests).
+- Normal Fog's only other source is the **Pause When Still** switch (off by default), which the
+  Study app ignores. It must never leave the app without a tracker: keep the legacy fallback
+  and the significant-change safety net described under Location tracking in the codebase guide.
 - Diagnostics observe; they never filter exploration. `StudySampleValidator` decisions are
   shadow-only. The live source has its own freshness filter.
 - Diagnostic logs and motion files hold precise locations. They stay in the Study app's
@@ -181,7 +184,8 @@ Study-specific evidence remains in `docs/evidence/automatic-pause-resume-prototy
    store, and carry user data through `BackupPayload`: add optional fields and bump
    `currentSchemaVersion`.
 2. **New setting?** Add a `GridSettings` property with a `UserDefaults` `didSet`, following
-   `todayHighlight`/`showLandmarks`/`fogStyle`.
+   `todayHighlight`/`showLandmarks`/`fogStyle`. A tracking choice that must apply at launch,
+   before any view exists, lives on `LocationService` like `pauseWhenStill`.
 3. **New view?** Read environment objects with `@Environment(ExplorationStore.self)` etc., and keep
    views `@MainActor`-safe.
 4. **New cell math?** Put it in `GridMath` as static functions with no stored state.

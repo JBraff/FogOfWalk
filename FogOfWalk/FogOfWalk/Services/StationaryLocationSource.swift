@@ -13,7 +13,8 @@ enum StudyLocationSource: String, CaseIterable {
 }
 
 enum StationaryLocationEvent {
-    case update(location: CLLocation?, stationary: Bool, diagnostic: String)
+    /// `blocked` means the sequence cannot deliver until permission or its session changes.
+    case update(location: CLLocation?, stationary: Bool, blocked: Bool, diagnostic: String)
     case ended(String)
 }
 
@@ -23,8 +24,9 @@ protocol StationaryLocationSource: AnyObject {
     func stop()
 }
 
-/// Retained by LocationService, never by the map. Keep the sequence open during
-/// stationary suspension: breaking its loop would disable automatic resume.
+/// Used by normal Fog's Pause When Still and the Study app's live arm. Retained by
+/// LocationService, never by the map. Keep the sequence open during stationary
+/// suspension: breaking its loop would disable automatic resume.
 @MainActor
 final class LiveStationaryLocationSource: StationaryLocationSource {
     private var task: Task<Void, Never>?
@@ -40,8 +42,11 @@ final class LiveStationaryLocationSource: StationaryLocationSource {
                 for try await update in CLLocationUpdate.liveUpdates(.fitness) {
                     guard !Task.isCancelled else { return }
                     let flags = "denied=\(update.authorizationDenied) globalDenied=\(update.authorizationDeniedGlobally) restricted=\(update.authorizationRestricted) insufficientlyInUse=\(update.insufficientlyInUse) unavailable=\(update.locationUnavailable) accuracyLimited=\(update.accuracyLimited) serviceRequired=\(update.serviceSessionRequired) requesting=\(update.authorizationRequestInProgress)"
+                    let blocked = update.authorizationDenied || update.authorizationDeniedGlobally
+                        || update.authorizationRestricted || update.insufficientlyInUse
+                        || update.serviceSessionRequired
                     receive(.update(location: update.location, stationary: update.stationary,
-                                    diagnostic: flags))
+                                    blocked: blocked, diagnostic: flags))
                 }
                 if !Task.isCancelled { receive(.ended("sequence_finished")) }
             } catch {
