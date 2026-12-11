@@ -132,12 +132,14 @@ foreground, significant-change monitoring keeps running as a relaunch safety net
 coarse fixes left unrecorded, and legacy tracking takes over when the live source cannot
 run (no Always permission, an ended or blocked sequence) or when a significant-change fix
 at least 500 m from the resting point shows a missed walk. After a fallback the live source
-is retried once the phone has stayed within 100 m for five minutes, and each return to the
+is retried once no accurate fix has moved 100 m for five minutes, and each return to the
 foreground replaces a live sequence older than 30 seconds. Under While Using, Settings shows
 an Open Settings button below the switch. Settings lists the past week's missed walks, each
-with the straight-line distance from the resting point to the first accurate fix afterward. The
-switch shows whether the framework currently reports the phone as still, and the map's
-Paused label appears while it does.
+with the straight-line distance from the resting point to the first accurate fix afterward.
+Only a rest the running live source reported counts, within the same boot and while Always is
+kept, and a fix faster than walking pace is not logged, so the list leaves out gaps the pause
+did not cause. The switch shows whether the framework currently reports the phone as still,
+and the map's Paused label appears while it does.
 
 Software evidence: nine added `StationaryLocationSourceTests` cover the default, Study
 isolation, persisted start, the retained dot and safety net, unrecorded coarse fixes,
@@ -147,6 +149,8 @@ and the logged distance. Six more cover a coarse false alarm, a relaunch using t
 resting point, a late resume, turning the switch off, the one-week log, and the retry after
 the phone stays put. Three more cover keeping the source through a cold launch's first
 foreground, logging switch changes as settings changes, and offering Open Settings under
-While Using.
+While Using. Four more cover a retry that logs no walk until the live source reports the phone
+still with a fresh fix, a resting point from before a restart that arms the fallback but logs
+no walk, losing Always, and ignoring a resume at driving speed.
 Simulated events do not show that a locked phone resumes at the start of a walk, and no
 battery saving has been measured. Both are left to ordinary use.

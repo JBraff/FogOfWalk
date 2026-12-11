@@ -183,13 +183,14 @@ ends or reports that it cannot deliver (`blocked`), and when a significant-chang
 least 500 m from the resting point (`showsMissedWalk`), whatever its error radius, while the
 source has not reported movement. The resting point is the last accurate recorded fix once the
 source reports the phone as still, cleared when the switch is turned off; it is saved under
-`com.fogofwalk.pauseWhenStill.restingPoint`, so a relaunched process can still compare against
-it. After a fallback, the live source is retried once legacy fixes have stayed within 100 m for
-`fallbackRetryDelay` (5 minutes), with the last of them as the resting point, and on each
-return to the foreground. A return to the foreground also replaces a sequence that may have
+`com.fogofwalk.pauseWhenStill.restingPoint` with the boot it was saved in, so a relaunched
+process can still compare against it.
+After a fallback, the live source is retried once no accurate legacy fix has moved 100 m for
+`fallbackRetryDelay` (5 minutes), with the last of them as an assumed resting point, and on
+each return to the foreground. A return to the foreground also replaces a sequence that may have
 stalled, but only one started at least `foregroundReplacementAge` (30 seconds) earlier, so the
-first activation after a cold launch keeps the source the launch started; the age uses system
-uptime, so a clock change cannot affect it. Settings shows an Open Settings button while the
+first activation after a cold launch keeps the source the launch started; the age uses
+`CLOCK_MONOTONIC`, which keeps counting while the phone sleeps and ignores clock changes. Settings shows an Open Settings button while the
 switch is on under While Using, since iOS shows the Always prompt only once. Switch changes are logged as `setting_rearm`, not `foreground_rearm`. Study
 ignores the key and keeps none of these.
 
@@ -197,7 +198,12 @@ Missed walks: the first accurate fix (error at most 100 m) from either source th
 than 200 m from the resting point is logged as a `MissedWalk`, with its time and the straight-line
 distance, since no route is filled in between samples. This catches both a significant-change
 fallback and a late resume, and an accurate fix near the resting point clears a coarse false
-alarm. The log is kept for a week under `com.fogofwalk.pauseWhenStill.missedWalks`, and
+alarm. A resting point the running live source did not report is only assumed: one from a
+retry, which may be where the phone went underground, a fix from before the source started, or
+one from before a restart or a loss of Always permission, when nothing was tracking. It arms the
+significant-change fallback but logs nothing until the live source reports the phone still with
+a fresh fix. A fix faster than walking pace (`maximumWalkingSpeed`, 3 m/s) is not logged, since an
+on-time resume at the start of a drive can already be 200 m away. The log is kept for a week under `com.fogofwalk.pauseWhenStill.missedWalks`, and
 Settings lists it under the switch.
 
 The setting lives on `LocationService`, not `GridSettings`, because the source must be chosen
