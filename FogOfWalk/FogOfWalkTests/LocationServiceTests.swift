@@ -28,6 +28,13 @@ final class MockLocationManager: LocationManagerProtocol, @unchecked Sendable {
     func enableBackgroundLocationIndicator()         { didCallEnableBackgroundLocationIndicator = true }
 }
 
+/// Fresh defaults with Pause When Still off, so these tests exercise legacy tracking.
+private func legacyDefaults() -> UserDefaults {
+    let defaults = UserDefaults(suiteName: "fog-legacy-\(UUID().uuidString)")!
+    defaults.set(false, forKey: LocationService.pauseWhenStillKey)
+    return defaults
+}
+
 // MARK: - Tests
 
 final class LocationServiceTests: XCTestCase {
@@ -37,7 +44,7 @@ final class LocationServiceTests: XCTestCase {
     func testInitConfiguresAutoPauseDisabled() async {
         await MainActor.run {
             let mock = MockLocationManager()
-            _ = LocationService(manager: mock)
+            _ = LocationService(manager: mock, defaults: legacyDefaults())
             XCTAssertFalse(mock.pausesLocationUpdatesAutomatically,
                            "Auto-pause must stay disabled — combined with .fitness, iOS pauses standard " +
                            "updates while stationary and doesn't reliably resume them in the background")
@@ -47,7 +54,7 @@ final class LocationServiceTests: XCTestCase {
     func testInitEnablesBackgroundLocationIndicator() async {
         await MainActor.run {
             let mock = MockLocationManager()
-            _ = LocationService(manager: mock)
+            _ = LocationService(manager: mock, defaults: legacyDefaults())
             XCTAssertTrue(mock.didCallEnableBackgroundLocationIndicator,
                           "Background indicator keeps iOS from aggressively suspending the location session")
         }
@@ -56,7 +63,7 @@ final class LocationServiceTests: XCTestCase {
     func testInitSetsDistanceFilterAndAccuracy() async {
         await MainActor.run {
             let mock = MockLocationManager()
-            _ = LocationService(manager: mock)
+            _ = LocationService(manager: mock, defaults: legacyDefaults())
             XCTAssertEqual(mock.distanceFilter, 15)
             XCTAssertEqual(mock.desiredAccuracy, kCLLocationAccuracyNearestTenMeters)
         }
@@ -65,7 +72,7 @@ final class LocationServiceTests: XCTestCase {
     func testInitSetsFitnessActivityType() async {
         await MainActor.run {
             let mock = MockLocationManager()
-            _ = LocationService(manager: mock)
+            _ = LocationService(manager: mock, defaults: legacyDefaults())
             XCTAssertEqual(mock.activityType, .fitness)
         }
     }
@@ -76,7 +83,7 @@ final class LocationServiceTests: XCTestCase {
         await MainActor.run {
             let mock = MockLocationManager()
             mock.authorizationStatus = .notDetermined
-            let service = LocationService(manager: mock)
+            let service = LocationService(manager: mock, defaults: legacyDefaults())
             service.requestPermissionAndStart()
             XCTAssertTrue(mock.didCallRequestAlwaysAuthorization)
             XCTAssertFalse(mock.didCallStartUpdatingLocation,
@@ -90,7 +97,7 @@ final class LocationServiceTests: XCTestCase {
         await MainActor.run {
             let mock = MockLocationManager()
             mock.authorizationStatus = .authorizedAlways
-            let service = LocationService(manager: mock)
+            let service = LocationService(manager: mock, defaults: legacyDefaults())
             service.requestPermissionAndStart()
             XCTAssertTrue(mock.allowsBackgroundLocationUpdates)
             XCTAssertTrue(mock.didCallStartMonitoringSignificantLocationChanges)
@@ -102,7 +109,7 @@ final class LocationServiceTests: XCTestCase {
         await MainActor.run {
             let mock = MockLocationManager()
             mock.authorizationStatus = .authorizedAlways
-            let service = LocationService(manager: mock)
+            let service = LocationService(manager: mock, defaults: legacyDefaults())
             service.requestPermissionAndStart()
             XCTAssertTrue(mock.didCallStartMonitoringSignificantLocationChanges,
                           "Significant location monitoring allows iOS to relaunch the app after termination")
@@ -115,7 +122,7 @@ final class LocationServiceTests: XCTestCase {
         await MainActor.run {
             let mock = MockLocationManager()
             mock.authorizationStatus = .authorizedWhenInUse
-            let service = LocationService(manager: mock)
+            let service = LocationService(manager: mock, defaults: legacyDefaults())
             service.requestPermissionAndStart()
             // Must request Always upgrade, but NOT call startUpdatingLocation — background
             // location updates crash if enabled before Always auth is granted.
@@ -139,7 +146,7 @@ final class LocationServiceTests: XCTestCase {
             let mock = MockLocationManager()
             mock.authorizationStatus = .notDetermined
             capturedMock = mock
-            service = LocationService(manager: mock)
+            service = LocationService(manager: mock, defaults: legacyDefaults())
             // Simulate user picking "Allow While Using App"
             mock.authorizationStatus = .authorizedWhenInUse
             service?.locationManagerDidChangeAuthorization(CLLocationManager())
@@ -174,7 +181,7 @@ final class LocationServiceTests: XCTestCase {
             for (status, expected) in cases {
                 let mock = MockLocationManager()
                 mock.authorizationStatus = status
-                let service = LocationService(manager: mock, isStudyApp: false)
+                let service = LocationService(manager: mock, isStudyApp: false, defaults: legacyDefaults())
                 XCTAssertEqual(service.permissionPrompt, expected, "status \(status.rawValue)")
             }
         }
@@ -185,7 +192,7 @@ final class LocationServiceTests: XCTestCase {
         let mock = MockLocationManager()
         await MainActor.run {
             mock.authorizationStatus = .denied
-            service = LocationService(manager: mock, isStudyApp: false)
+            service = LocationService(manager: mock, isStudyApp: false, defaults: legacyDefaults())
             XCTAssertEqual(service?.permissionPrompt, .denied)
             mock.authorizationStatus = .authorizedAlways
             service?.locationManagerDidChangeAuthorization(CLLocationManager())
@@ -203,7 +210,7 @@ final class LocationServiceTests: XCTestCase {
         await MainActor.run {
             let mock = MockLocationManager()
             mock.authorizationStatus = .denied
-            let service = LocationService(manager: mock)
+            let service = LocationService(manager: mock, defaults: legacyDefaults())
             service.requestPermissionAndStart()
             XCTAssertTrue(service.isPermissionDenied,
                           "isPermissionDenied should be true when authorization is denied")
@@ -217,7 +224,7 @@ final class LocationServiceTests: XCTestCase {
         await MainActor.run {
             let mock = MockLocationManager()
             mock.authorizationStatus = .denied
-            service = LocationService(manager: mock)
+            service = LocationService(manager: mock, defaults: legacyDefaults())
             service?.requestPermissionAndStart()
             XCTAssertTrue(service?.isPermissionDenied ?? false)
             // Simulate the user granting Always auth via the prompt.
@@ -244,7 +251,7 @@ final class LocationServiceTests: XCTestCase {
 
         await MainActor.run {
             let mock = MockLocationManager()
-            service = LocationService(manager: mock)
+            service = LocationService(manager: mock, defaults: legacyDefaults())
             service?.locationManagerDidPauseLocationUpdates(CLLocationManager())
         }
 
@@ -264,7 +271,7 @@ final class LocationServiceTests: XCTestCase {
 
         await MainActor.run {
             let mock = MockLocationManager()
-            service = LocationService(manager: mock)
+            service = LocationService(manager: mock, defaults: legacyDefaults())
             service?.locationManagerDidPauseLocationUpdates(CLLocationManager())
         }
 
@@ -290,7 +297,7 @@ final class LocationServiceTests: XCTestCase {
         await MainActor.run {
             let mock = MockLocationManager()
             mock.authorizationStatus = .authorizedAlways
-            let service = LocationService(manager: mock)
+            let service = LocationService(manager: mock, defaults: legacyDefaults())
             service.restartIfAuthorized(reason: .foreground)
             XCTAssertTrue(mock.allowsBackgroundLocationUpdates)
             XCTAssertTrue(mock.didCallStartMonitoringSignificantLocationChanges)
@@ -318,7 +325,7 @@ final class LocationServiceTests: XCTestCase {
         await MainActor.run {
             let mock = MockLocationManager()
             mock.authorizationStatus = .authorizedWhenInUse
-            let service = LocationService(manager: mock)
+            let service = LocationService(manager: mock, defaults: legacyDefaults())
             service.restartIfAuthorized(reason: .foreground)
             XCTAssertFalse(mock.didCallStartUpdatingLocation,
                            "Must not start updates or request permission outside of Always authorization")
@@ -334,7 +341,7 @@ final class LocationServiceTests: XCTestCase {
 
         await MainActor.run {
             let mock = MockLocationManager()
-            let service = LocationService(manager: mock)
+            let service = LocationService(manager: mock, defaults: legacyDefaults())
             let target = CLLocation(latitude: 37.7749, longitude: -122.4194)
             service.onLocationUpdate = { location in
                 XCTAssertEqual(location.coordinate.latitude,  target.coordinate.latitude,  accuracy: 0.0001)
@@ -350,7 +357,7 @@ final class LocationServiceTests: XCTestCase {
     func testLocationBatchStillForwardsOnlyLastSample() async {
         let expectation = XCTestExpectation(description: "last sample forwarded")
         await MainActor.run {
-            let service = LocationService(manager: MockLocationManager())
+            let service = LocationService(manager: MockLocationManager(), defaults: legacyDefaults())
             let first = CLLocation(latitude: 40, longitude: -74)
             let last = CLLocation(latitude: 41, longitude: -75)
             service.onLocationUpdate = { location in

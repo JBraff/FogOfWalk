@@ -8,6 +8,7 @@ final class StudyTrackingControlTests: XCTestCase {
         await MainActor.run {
             let defaults = makeDefaults()
             defaults.set(true, forKey: LocationService.studyTrackingDisabledKey)
+            defaults.set(false, forKey: LocationService.pauseWhenStillKey)
             let manager = ControlTestLocationManager(status: .authorizedAlways)
             let service = LocationService(manager: manager, isStudyApp: false, defaults: defaults)
 

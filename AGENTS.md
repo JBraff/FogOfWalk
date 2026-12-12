@@ -57,10 +57,10 @@ context starts at `docs/README.md` and `docs/SYSTEM.md`.
 
 ## Study app rules
 
-- Normal Fog defaults to legacy tracking. `LocationService` ignores the `locationStudy.*`
+- Normal Fog never uses the Study source picker. `LocationService` ignores the `locationStudy.*`
   defaults unless `isStudyApp`. Gate every Study behavior on `isStudyApp` and test both
   identities (inject `isStudyApp:` in tests).
-- Normal Fog's only other source is the **Pause When Still** switch (off by default), which the
+- Normal Fog's only other source is the **Pause When Still** switch (on by default), which the
   Study app ignores. It must never leave the app without a tracker: keep the legacy fallback
   and the significant-change safety net described under Location tracking in the codebase guide.
 - Diagnostics observe; they never filter exploration. `StudySampleValidator` decisions are
