@@ -66,7 +66,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     private(set) var liveStationary: Bool?
     private(set) var studySourceStatus = "Not started"
     /// Normal Fog's Pause When Still switch: track through the live source, which lets iOS
-    /// stop locating while the phone is still. Off by default; the Study app ignores it.
+    /// stop locating while the phone is still. On unless turned off; the Study app ignores it.
     private(set) var pauseWhenStill: Bool
     static let pauseWhenStillKey = "com.fogofwalk.pauseWhenStill"
     /// The live source failed or missed a walk, so legacy tracking has taken over until
@@ -234,7 +234,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         self.isStudyApp = isStudyApp ?? (Bundle.main.bundleIdentifier == LocationStudyDiagnostics.studyBundleID)
         self.isStudyTrackingDisabled = self.isStudyApp && defaults.bool(forKey: Self.studyTrackingDisabledKey)
         self.locationSource = self.isStudyApp ? LocationSource.selected(in: defaults) : .legacy
-        self.pauseWhenStill = !self.isStudyApp && defaults.bool(forKey: Self.pauseWhenStillKey)
+        self.pauseWhenStill = !self.isStudyApp && (defaults.object(forKey: Self.pauseWhenStillKey) as? Bool ?? true)
         self.fallbackRetryDelay = fallbackRetryDelay
         self.uptime = uptime
         let savedBoot = defaults.object(forKey: Self.restingPointBootKey) as? TimeInterval

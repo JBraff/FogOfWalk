@@ -173,7 +173,7 @@ disables location requests from the legacy manager and MapKit user location,
 including the native dot and follow mode. Both identities record through the
 same app-owned `ExplorationRecorder`, wired before the map is created. Missing or unknown selections keep legacy behavior.
 
-Normal Fog offers the same source as **Pause When Still** in Settings, off by default, so
+Normal Fog offers the same source as **Pause When Still** in Settings, on by default, so
 ordinary use can show whether iOS pauses while the phone is still and catches the start
 of the next walk. With it on, the blue dot and follow stay available, significant-change
 monitoring keeps running as a relaunch safety net, and legacy tracking takes over whenever

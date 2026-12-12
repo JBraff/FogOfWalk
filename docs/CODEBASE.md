@@ -83,7 +83,7 @@ compile-time flag, so Study code is compiled into the normal binary too.
 |---|---|---|
 | Bundle ID | `com.jeremybraff.fogofwalk` (checked-in) | `com.jeremybraff.fogofwalk.study` (build override) |
 | Display / product name | `Fog-Of-Walk` / `Fog-Of-Walk` | `Fog Walk Study` / `Fog-Walk-Study` |
-| Tracking source | Legacy `CLLocationManager`, or `liveUpdates` while Settings → Pause When Still is on (off by default) | Persisted choice: Legacy, or `liveUpdates` ("Automatic pause/resume") |
+| Tracking source | Legacy `CLLocationManager`, or `liveUpdates` while Settings → Pause When Still is on (on by default) | Persisted choice: Legacy, or `liveUpdates` ("Automatic pause/resume") |
 | Extra UI | Settings → Battery: Pause When Still | Settings → Location Study: source picker, tracking-OFF control, diagnostic capture/export, motion query |
 
 The rules for Study behavior are in `AGENTS.md`; the Study build-setting
@@ -177,8 +177,8 @@ The manager remains the authorization delegate. `callbackEpoch` (an `OSAllocated
 is bumped on every source/OFF switch so late callbacks from the previous arm are dropped.
 Preserve it when editing delegate code.
 
-Pause When Still (normal Fog, `pauseWhenStill`, key `com.fogofwalk.pauseWhenStill`, off by
-default) selects the same source through `syncSourceWithPauseWhenStill`, with three differences
+Pause When Still (normal Fog, `pauseWhenStill`, key `com.fogofwalk.pauseWhenStill`, on
+unless turned off) selects the same source through `syncSourceWithPauseWhenStill`, with three differences
 from Study's arm. The blue dot and follow stay, because the map already drops its own location
 request in the background. Significant-change monitoring stays on so iOS relaunches the app if
 it is terminated while paused; its coarse fixes are not recorded. And the app is never left
