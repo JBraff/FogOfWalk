@@ -337,7 +337,8 @@ final class StationaryLocationSourceTests: XCTestCase {
 
             h.source.emit(stationary: true)
             XCTAssertTrue(h.service.isPaused)
-            XCTAssertEqual(h.service.pauseWhenStillStatus, "Paused: your phone is still.")
+            let since = h.service.pauseStartedAt?.formatted(date: .omitted, time: .shortened) ?? "?"
+            XCTAssertEqual(h.service.pauseWhenStillStatus, "Paused since \(since): your phone is still.")
             let walked = sample()
             h.source.emit(location: walked, stationary: false)
             XCTAssertFalse(h.service.isPaused)
@@ -618,6 +619,86 @@ final class StationaryLocationSourceTests: XCTestCase {
         await MainActor.run {
             XCTAssertEqual(h.service.missedWalks.count, 2, "Logging a walk drops the one older than a week")
             XCTAssertEqual(h.service.recentMissedWalks().first?.minimumDistance ?? 0, 1_112, accuracy: 5)
+        }
+    }
+
+    func testPausedTimeCountsOnlyThePastDayAndSurvivesARelaunch() async throws {
+        await MainActor.run {
+            let hour: TimeInterval = 60 * 60
+            let now = Date()
+            let pauses = [DateInterval(start: now.addingTimeInterval(-30 * hour), end: now.addingTimeInterval(-25 * hour)),
+                          DateInterval(start: now.addingTimeInterval(-25 * hour), end: now.addingTimeInterval(-22 * hour)),
+                          DateInterval(start: now.addingTimeInterval(-3 * hour), end: now.addingTimeInterval(-2 * hour))]
+            let defaults = UserDefaults(suiteName: "fog-live-test-\(UUID().uuidString)")!
+            defaults.set(try? JSONEncoder().encode(pauses), forKey: LocationService.pausesKey)
+            let h = LiveTestHarness(isStudyApp: false, pauseWhenStill: true, defaults: defaults)
+            XCTAssertEqual(h.service.pausedDuration(now: now), 3 * hour, accuracy: 1,
+                           "Two hours of the straddling pause and the whole recent one")
+
+            h.service.requestPermissionAndStart()
+            h.source.emit(location: sample(latitude: 40), stationary: true)
+            XCTAssertNotNil(h.service.pauseStartedAt)
+            XCTAssertTrue(h.service.pauseWhenStillStatus?.hasPrefix("Paused since ") ?? false)
+            XCTAssertEqual(h.service.pausedDuration(now: Date().addingTimeInterval(hour)), 3 * hour, accuracy: 1,
+                           "An hour later the straddling pause adds one hour, the recent one one, and the current one one")
+
+            // Returning to the foreground replaces the source but continues the pause.
+            let started = h.service.pauseStartedAt
+            h.clock.uptime += LocationService.foregroundReplacementAge
+            h.service.restartIfAuthorized(reason: .foreground)
+            XCTAssertEqual(h.factory.sources.count, 2)
+            h.source.emit(stationary: true)
+            XCTAssertEqual(h.service.pauseStartedAt, started)
+
+            // iOS ends the app while it rests. The relaunched source continues the pause.
+            let relaunched = LiveTestHarness(isStudyApp: false, pauseWhenStill: true, defaults: h.defaults)
+            relaunched.service.restartIfAuthorized(reason: .launch)
+            relaunched.source.emit(stationary: true)
+            XCTAssertEqual(relaunched.service.pauseStartedAt, started)
+            relaunched.source.emit(stationary: false)
+            XCTAssertNil(relaunched.service.pauseStartedAt)
+            XCTAssertNil(h.defaults.object(forKey: LocationService.pauseStartedAtKey))
+            XCTAssertEqual(relaunched.service.pausedDuration(now: Date().addingTimeInterval(hour)), 2 * hour, accuracy: 1,
+                           "Only the closed pauses remain, and the hour-old ones still count")
+        }
+    }
+
+    func testMovingOrTurningTheSwitchOffEndsThePause() async {
+        await MainActor.run {
+            let h = LiveTestHarness(isStudyApp: false, pauseWhenStill: true)
+            h.service.requestPermissionAndStart()
+            h.source.emit(stationary: true)
+            h.source.emit(stationary: false)
+            XCTAssertNil(h.service.pauseStartedAt)
+            h.source.emit(stationary: true)
+            h.service.setPauseWhenStill(false)
+            XCTAssertNil(h.service.pauseStartedAt)
+            XCTAssertNotNil(h.defaults.data(forKey: LocationService.pausesKey))
+            XCTAssertEqual(h.service.pausedDuration(now: Date().addingTimeInterval(60)), 0, accuracy: 1)
+
+            let study = LiveTestHarness(persistedSource: "liveUpdates")
+            study.service.requestPermissionAndStart()
+            study.source.emit(stationary: true)
+            XCTAssertNil(study.service.pauseStartedAt, "Study keeps no pause history")
+        }
+    }
+
+    func testARelaunchWithoutAlwaysEndsThePauseLeftOpen() async {
+        let legacy = await MainActor.run { () -> LiveTestHarness in
+            let before = LiveTestHarness(isStudyApp: false, pauseWhenStill: true)
+            before.service.requestPermissionAndStart()
+            before.source.emit(stationary: true)
+            let legacy = LiveTestHarness(isStudyApp: false, pauseWhenStill: true,
+                                         status: .authorizedWhenInUse, defaults: before.defaults)
+            XCTAssertNotNil(legacy.service.pauseStartedAt)
+            legacy.service.locationManagerDidChangeAuthorization(CLLocationManager())
+            return legacy
+        }
+        try? await Task.sleep(for: .milliseconds(30))
+        await MainActor.run {
+            XCTAssertEqual(legacy.service.locationSource, .legacy)
+            XCTAssertNil(legacy.service.pauseStartedAt)
+            XCTAssertNil(legacy.defaults.object(forKey: LocationService.pauseStartedAtKey))
         }
     }
 

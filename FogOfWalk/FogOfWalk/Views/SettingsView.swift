@@ -53,6 +53,15 @@ struct SettingsView: View {
                                 .foregroundStyle(.secondary)
                                 .accessibilityIdentifier("pauseWhenStillStatus")
                         }
+                        if locationService.pauseWhenStill,
+                           locationService.locationSource == .liveUpdates || locationService.pausedDuration() > 0 {
+                            TimelineView(.everyMinute) { context in
+                                let paused = Duration.seconds(locationService.pausedDuration(now: context.date))
+                                Text("Paused \(paused.formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))) in the past 24 hours.")
+                                    .foregroundStyle(.secondary)
+                                    .accessibilityIdentifier("pauseWhenStillPausedTime")
+                            }
+                        }
                         if locationService.pauseWhenStillNeedsAlways {
                             Button("Open Settings to Allow Always", action: openAppSettings)
                             .accessibilityIdentifier("pauseWhenStillOpenSettings")
