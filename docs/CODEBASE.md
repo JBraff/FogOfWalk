@@ -457,7 +457,8 @@ Flights are not exploration. `FlightMode` (both identities) is asked about every
 
 - The second sample in a row at `entrySpeed` (100 m/s, 360 km/h) or more starts flight mode.
   That is faster than any car or high-speed train; the first such sample is skipped but may
-  be a position error. Flight mode lasts until a sample slower than `exitSpeed`
+  be a position error. So may the second, as the return from that error, so the phone must
+  also have moved at `entrySpeed` from where it was before the first. Flight mode lasts until a sample slower than `exitSpeed`
   (30 m/s), so the slower descent and landing roll are skipped too and recording resumes while
   taxiing. Samples in between add no cell, find no landmark and are not passed to
   `recordDownstream`.
@@ -499,9 +500,12 @@ reloads both stores' caches, so the map repaints.
    otherwise it may be the gate, reached or left across a gap. So up to `speedWindow` of the
    takeoff run and landing roll stays, as does a burst of cells shorter than `minimumBurst`
    recorded mid-flight between two gaps.
-5. A cell visited on more than one day is kept, unless it has two days and the second was
-   also during a flight. A cell flown over and walked later the same day has one day and
-   is removed: nothing stored tells the two apart.
+5. A cell with a later visit (`lastVisited` after `firstVisited`) is kept, unless it has at
+   most two days and that visit was also from the air: within a stretch of removed cells
+   recorded without a `speedWindow` gap. A gap, or the time beside a kept end cell, may have
+   been spent on the ground. The date decides even at one day, because a backup merge keeps
+   the later date and the larger count. A cell flown over and walked later the same day has
+   no later date and is removed: nothing stored tells the two apart.
 
 Settings lists the flights found (place names of the kept cells either side, date, squares)
 with the squares and landmarks removal would delete, offers a backup export, and removes only

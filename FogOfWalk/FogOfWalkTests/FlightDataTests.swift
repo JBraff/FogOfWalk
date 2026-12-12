@@ -158,6 +158,63 @@ final class FlightDataTests: XCTestCase {
         }
     }
 
+    /// Merging two backups keeps the later visit date but the larger day count, so a square
+    /// flown over in one history and walked a week later in the other still counts one day.
+    func testASquareWalkedLaterIsKeptAfterABackupMergeLeftItsDayCountAtOne() async throws {
+        try await MainActor.run {
+            let container = makeInMemoryContainer()
+            let store = ExplorationStore(container: container)
+            var track = Track(start: start)
+            track.move(for: 120, at: 2)
+            track.gap(for: 1_800, covering: 400_000)
+            track.move(for: 120, at: 230)
+            let airborne = track.lastLeg
+            track.gap(for: 1_800, covering: 400_000)
+            track.move(for: 120, at: 2)
+            let walked = try XCTUnwrap(track.visits.first { airborne.contains($0.cell) })
+            store.configure()
+            func backup(_ visit: FlightData.Visit, at date: Date) -> BackupVisitedCell {
+                BackupVisitedCell(cellX: visit.cell.x, cellY: visit.cell.y, cellSizeMeters: kCellSizeMeters,
+                                  firstVisited: date, locality: nil, lastVisited: date, daysVisited: 1)
+            }
+            try store.addCells(track.visits.map { backup($0, at: $0.firstVisited) })
+            try store.addCells([backup(walked, at: start.addingTimeInterval(7 * 86_400))])
+
+            let scan = try FlightData.scan(store: store, landmarkStore: LandmarkStore(container: container,
+                                                                                    defaults: nil))
+            XCTAssertEqual(scan.cells, airborne.subtracting([walked.cell]))
+        }
+    }
+
+    /// A second flight's departure is known only from the jump between two airports. A
+    /// square walked at the first airport after its last new cell was not walked in the air.
+    func testASquareWalkedBeforeALaterDepartureIsNotTakenForFlownOver() async {
+        await MainActor.run {
+            var track = Track(start: start)
+            track.move(for: 120, at: 2)
+            track.gap(for: 1_800, covering: 400_000)
+            track.move(for: 120, at: 230)        // an approach over the arrival airport
+            let approach = track.lastLeg
+            track.gap(for: 1_800, covering: 400_000)
+            track.move(for: 120, at: 2)
+
+            // Days later: back at that airport, then a flight with nothing recorded in the air.
+            track.gap(for: 5 * 86_400, covering: 0)
+            track.move(for: 120, at: 2)
+            let departure = track.visits.last!.firstVisited
+            track.gap(for: 1_800, covering: 400_000)
+            track.move(for: 120, at: 2)
+
+            var visits = track.visits
+            let walked = visits.firstIndex { approach.contains($0.cell) }!
+            visits[walked].daysVisited = 2
+            visits[walked].lastVisited = departure.addingTimeInterval(60)
+
+            let flights = FlightData.findFlights(in: visits)
+            XCTAssertEqual(flights.map(\.cells), [approach.subtracting([visits[walked].cell])])
+        }
+    }
+
     /// A backup import stamps cells that had no date with the time of the import. Far from
     /// where recording resumes, they must not look like a flight home.
     func testCellsDatedTogetherByAnImportAreNotAFlight() async {

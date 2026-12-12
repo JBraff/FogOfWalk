@@ -4,7 +4,8 @@ import Observation
 /// Decides whether location samples come from a plane, so `ExplorationRecorder` can skip them.
 ///
 /// Flight mode starts at the second sample in a row moving at least `entrySpeed`, faster than
-/// any car or high-speed train, and lasts until a sample slower than `exitSpeed`. The takeoff
+/// any car or high-speed train, once the phone has moved that fast across both, and lasts
+/// until a sample slower than `exitSpeed`. The takeoff
 /// run and early climb are slower than `entrySpeed`, so entering flight mode also reports the
 /// cells first visited at `takeoffSpeed` or more in the preceding `takeoffWindow` for removal.
 @MainActor
@@ -37,9 +38,10 @@ final class FlightMode {
     @ObservationIgnored private let defaults: UserDefaults?
     /// The sample a speed is derived from when a later one reports none.
     @ObservationIgnored private var anchor: CLLocation?
-    /// Whether the previous sample with a known speed was at `entrySpeed`. One such sample
-    /// may be a position error, so it is skipped and the next decides.
-    @ObservationIgnored private var sawEntrySpeed = false
+    /// Where the phone was before the samples at `entrySpeed` now waiting to be confirmed.
+    /// One such sample may be a position error, as may two when the second is the return
+    /// from it, so flight mode starts only once the phone has also moved that fast from here.
+    @ObservationIgnored private var entryOrigin: CLLocation?
     /// The latest known speed of an accepted sample, kept for `minimumDerivedInterval` so
     /// samples without a speed between two that have one count as moving at that speed.
     @ObservationIgnored private var lastSpeed: (value: CLLocationSpeed, at: Date)?
@@ -60,6 +62,7 @@ final class FlightMode {
         if let since, location.timestamp.timeIntervalSince(since) > Self.maximumFlight {
             self.since = nil
         }
+        let previous = anchor
         guard let speed = speed(of: location) else {
             // Unknown speed changes nothing: keep skipping in flight, keep recording otherwise.
             if !isInFlight { accept(location, speed: nil) }
@@ -68,10 +71,14 @@ final class FlightMode {
         // The slowest the sample can have been moving decides that it is flying, and the
         // fastest that it has landed.
         if speed.lowerBound >= Self.entrySpeed {
-            guard !isInFlight, sawEntrySpeed else {
-                sawEntrySpeed = true
+            guard !isInFlight else { return (false, []) }
+            guard let origin = entryOrigin else {
+                entryOrigin = previous ?? location
                 return (false, [])
             }
+            guard let net = Self.speed(from: origin, to: location),
+                  net.lowerBound >= Self.entrySpeed else { return (false, []) }
+            entryOrigin = nil
             since = location.timestamp
             // Measured back from the last recorded sample: fixes may have stopped mid-climb.
             let cutoff = (lastAccepted ?? location.timestamp).addingTimeInterval(-Self.takeoffWindow)
@@ -79,7 +86,7 @@ final class FlightMode {
             fastCells = []
             return (false, takeoff)
         }
-        sawEntrySpeed = false
+        entryOrigin = nil
         if isInFlight {
             guard speed.upperBound < Self.exitSpeed else { return (false, []) }
             since = nil
@@ -121,10 +128,17 @@ final class FlightMode {
         if interval < 0 { self.anchor = location }
         guard interval >= Self.minimumDerivedInterval else { return nil }
         self.anchor = location
-        // Either fix may be off by its error radius, so a coarse one proves neither
-        // movement nor rest.
-        let distance = location.distance(from: anchor)
-        let error = max(location.horizontalAccuracy, 0) + max(anchor.horizontalAccuracy, 0)
+        return Self.speed(from: anchor, to: location)
+    }
+
+    /// The range the average speed between two samples lies in, or nil unless `to` is later.
+    /// Either fix may be off by its error radius, so a coarse one proves neither movement
+    /// nor rest.
+    private static func speed(from: CLLocation, to: CLLocation) -> ClosedRange<CLLocationSpeed>? {
+        let interval = to.timestamp.timeIntervalSince(from.timestamp)
+        guard interval > 0 else { return nil }
+        let distance = to.distance(from: from)
+        let error = max(to.horizontalAccuracy, 0) + max(from.horizontalAccuracy, 0)
         return max(distance - error, 0) / interval...(distance + error) / interval
     }
 }

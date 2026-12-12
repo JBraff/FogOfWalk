@@ -97,8 +97,8 @@ extension FlightData {
 
     /// Finds flights from the times cells were first visited, with `FlightMode`'s speeds: a
     /// stretch moving at `takeoffSpeed` or more throughout that reaches `entrySpeed` and
-    /// covers `minimumFlightMeters`. Cells visited on another day are kept, unless that other
-    /// day was also a flight; a visit later the same day leaves no trace to tell by. Flights
+    /// covers `minimumFlightMeters`. Cells visited again later are kept, unless that visit
+    /// was also from the air; a visit later the same day leaves no trace to tell by. Flights
     /// with nothing to remove are left out.
     static func findFlights(in visits: [Visit]) -> [PastFlight] {
         let sorted = withoutBulkCells(visits.sorted { $0.firstVisited < $1.firstVisited })
@@ -146,13 +146,9 @@ extension FlightData {
             k = end + 1
         }
 
-        let airborne = runs.map { time(anchors[$0.from])...time(anchors[$0.to]) }
-        func isRemovable(_ visit: Visit) -> Bool {
-            if visit.daysVisited <= 1 { return true }
-            guard visit.daysVisited == 2, let last = visit.lastVisited else { return false }
-            return airborne.contains { $0.contains(last) }
-        }
-        return runs.compactMap { run in
+        // The cells of each run that were in the air, as a range of `sorted`.
+        var flown: [(from: Int, to: Int, cells: ClosedRange<Int>)] = []
+        for run in runs {
             var first = anchors[run.from], last = anchors[run.to]
             // An end cell is in the air only if it was moving at flight speed moments away.
             if !(speeds[run.from] >= FlightMode.entrySpeed && seconds(run.from) <= certainEndInterval) {
@@ -161,14 +157,37 @@ extension FlightData {
             if !(speeds[run.to - 1] >= FlightMode.entrySpeed && seconds(run.to - 1) <= certainEndInterval) {
                 last -= 1
             }
-            guard first <= last else { return nil }
-            let cells = Set(sorted[first...last].lazy.filter(isRemovable).map(\.cell))
+            if first <= last { flown.append((run.from, run.to, first...last)) }
+        }
+        // The times a later visit to a cell was also from the air: within a stretch of those
+        // cells recorded without a gap. In a gap, or beside a kept end cell, the phone may
+        // have been on the ground.
+        var airborne: [ClosedRange<Date>] = []
+        for (_, _, cells) in flown {
+            var start = cells.lowerBound
+            for index in cells where index == cells.upperBound
+                || time(index + 1).timeIntervalSince(time(index)) >= speedWindow {
+                airborne.append(time(start)...time(index))
+                start = index + 1
+            }
+        }
+        func isRemovable(_ visit: Visit) -> Bool {
+            // A later visit counts whatever the day count says: a backup merge keeps the
+            // later date of two histories but the larger count, not their sum.
+            guard let last = visit.lastVisited, last != visit.firstVisited else {
+                return visit.daysVisited <= 1
+            }
+            return visit.daysVisited <= 2 && airborne.contains { $0.contains(last) }
+        }
+        return flown.compactMap { from, to, range -> PastFlight? in
+            let cells = Set(sorted[range].lazy.filter(isRemovable).map(\.cell))
             guard !cells.isEmpty else { return nil }
+            let before = range.lowerBound - 1, after = range.upperBound + 1
             return PastFlight(
-                start: time(anchors[run.from]),
-                end: time(anchors[run.to]),
-                origin: first > 0 ? sorted[first - 1].locality : nil,
-                destination: last + 1 < sorted.count ? sorted[last + 1].locality : nil,
+                start: time(anchors[from]),
+                end: time(anchors[to]),
+                origin: before >= 0 ? sorted[before].locality : nil,
+                destination: after < sorted.count ? sorted[after].locality : nil,
                 cells: cells)
         }
     }

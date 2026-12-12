@@ -38,16 +38,16 @@ final class FlightModeTests: XCTestCase {
             XCTAssertFalse(mode.isInFlight)
 
             // One fast sample is skipped but may be an error; the second starts flight mode.
-            XCTAssertFalse(mode.shouldRecord(sample(x: 2, speed: 100, at: 2)).record)
+            XCTAssertFalse(mode.shouldRecord(sample(x: 3, speed: 100, at: 2)).record)
             XCTAssertFalse(mode.isInFlight)
-            XCTAssertFalse(mode.shouldRecord(sample(x: 2, speed: 100, at: 2.5)).record)
-            XCTAssertEqual(mode.since, start.addingTimeInterval(2.5))
+            XCTAssertFalse(mode.shouldRecord(sample(x: 6, speed: 100, at: 3)).record)
+            XCTAssertEqual(mode.since, start.addingTimeInterval(3))
             // The descent and landing roll are slower than a train but still in flight.
-            XCTAssertFalse(mode.shouldRecord(sample(x: 3, speed: 70, at: 3)).record)
-            XCTAssertFalse(mode.shouldRecord(sample(x: 4, speed: 30, at: 4)).record)
+            XCTAssertFalse(mode.shouldRecord(sample(x: 8, speed: 70, at: 4)).record)
+            XCTAssertFalse(mode.shouldRecord(sample(x: 9, speed: 30, at: 5)).record)
             XCTAssertTrue(mode.isInFlight)
 
-            XCTAssertTrue(mode.shouldRecord(sample(x: 5, speed: 12, at: 5)).record)
+            XCTAssertTrue(mode.shouldRecord(sample(x: 10, speed: 12, at: 6)).record)
             XCTAssertNil(mode.since)
         }
     }
@@ -106,6 +106,27 @@ final class FlightModeTests: XCTestCase {
         }
     }
 
+    /// One wrong position looks fast twice: on the way out and on the way back.
+    func testAPositionErrorAndTheReturnFromItDoNotStartFlightMode() async {
+        await MainActor.run {
+            let mode = FlightMode(defaults: nil)
+            XCTAssertTrue(mode.shouldRecord(sample(x: 0, speed: 60, at: -5)).record)
+            mode.noteNewCell(CellID(x: 0, y: 16))
+            XCTAssertTrue(mode.shouldRecord(sample(x: 0, speed: -1, at: 0)).record)
+            for (x, seconds) in [(Int32(40), 10.0), (0, 20), (40, 30), (0, 40)] {
+                let outlier = mode.shouldRecord(sample(x: x, speed: -1, at: seconds))
+                XCTAssertFalse(outlier.record)
+                XCTAssertEqual(outlier.takeoff, [])
+            }
+            XCTAssertFalse(mode.isInFlight)
+            // The same holds for a wrong position that reports a speed.
+            XCTAssertFalse(mode.shouldRecord(sample(x: 40, speed: 200, at: 41)).record)
+            XCTAssertFalse(mode.shouldRecord(sample(x: 0, speed: 200, at: 42)).record)
+            XCTAssertFalse(mode.isInFlight)
+            XCTAssertTrue(mode.shouldRecord(sample(x: 0, speed: 1, at: 43)).record)
+        }
+    }
+
     /// Fixes with no speed between two that have one are part of the same takeoff.
     func testTakeoffCellsWithoutASpeedAreRemovedToo() async {
         await MainActor.run {
@@ -115,7 +136,7 @@ final class FlightModeTests: XCTestCase {
             XCTAssertTrue(mode.shouldRecord(sample(x: 3, speed: -1, at: 3)).record)
             mode.noteNewCell(CellID(x: 3, y: 16))
             _ = mode.shouldRecord(sample(x: 9, speed: 110, at: 5))
-            XCTAssertEqual(mode.shouldRecord(sample(x: 12, speed: 110, at: 6)).takeoff,
+            XCTAssertEqual(mode.shouldRecord(sample(x: 14, speed: 110, at: 6)).takeoff,
                            [CellID(x: 0, y: 16), CellID(x: 3, y: 16)])
         }
     }
