@@ -274,6 +274,8 @@ struct MapContainerView: UIViewRepresentable {
         /// Set while recenter's zoom-in animates; follow starts when it ends, so entering
         /// follow mode does not cut the zoom short.
         var followsAfterRecenterZoom = false
+        /// Set once the first location fix has been handled, so only launch zooms in.
+        var handledFirstLocationFix = false
 
         // Fog is now an MKOverlay; MapKit holds the strong references.
         weak var fogOverlay:          FogOverlay?
@@ -483,6 +485,16 @@ struct MapContainerView: UIViewRepresentable {
 
         func mapView(_ mapView: MKMapView, didChange mode: MKUserTrackingMode, animated: Bool) {
             if let trackingButton { MapContainerView.updateTrackingButton(trackingButton, mode: mode) }
+        }
+
+        /// MapKit opens at country scale and follow mode keeps that zoom, so the first fix
+        /// zooms to a neighborhood like the recenter button. Skipped if the user has already
+        /// moved the map away from their location.
+        func mapView(_ mapView: MKMapView, didUpdate userLocation: MKUserLocation) {
+            guard !handledFirstLocationFix, userLocation.location != nil else { return }
+            handledFirstLocationFix = true
+            guard mapView.userTrackingMode != .none else { return }
+            MapContainerView.recenter(mapView, coordinator: self)
         }
 
         func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
