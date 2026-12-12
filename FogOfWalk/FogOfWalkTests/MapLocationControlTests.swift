@@ -115,6 +115,51 @@ final class MapLocationControlTests: XCTestCase {
         }
     }
 
+    func testFirstLocationFixZoomsInFromLaunchScaleOnce() async {
+        await MainActor.run {
+            let coordinator = makeLandmarkCoordinator()
+            let map = RecenterMapView()
+            map.showsUserLocation = true
+            map.delegate = coordinator
+            map.setUserTrackingMode(.follow, animated: false)
+            let launch = MKCoordinateRegion(
+                center: CLLocationCoordinate2D(latitude: 45, longitude: -100),
+                span: MKCoordinateSpan(latitudeDelta: 40, longitudeDelta: 60))
+            map.stubRegion = launch
+
+            coordinator.mapView(map, didUpdate: map.userLocation)
+            XCTAssertEqual(map.stubRegion.center.latitude, 40.7, accuracy: 1e-9)
+            XCTAssertEqual(map.stubRegion.span.latitudeDelta * 111_000,
+                           MapContainerView.neighborhoodMeters, accuracy: 50)
+            coordinator.mapView(map, regionDidChangeAnimated: true)
+            XCTAssertEqual(map.userTrackingMode, .follow)
+
+            // Later fixes never re-zoom, even after the user zooms back out.
+            map.stubRegion = launch
+            coordinator.mapView(map, didUpdate: map.userLocation)
+            XCTAssertEqual(map.stubRegion.span.latitudeDelta, launch.span.latitudeDelta)
+            map.delegate = nil
+        }
+    }
+
+    func testFirstLocationFixKeepsAMapTheUserAlreadyMoved() async {
+        await MainActor.run {
+            let coordinator = makeLandmarkCoordinator()
+            let map = RecenterMapView()
+            map.showsUserLocation = true
+            map.delegate = coordinator
+            let browsed = MKCoordinateRegion(
+                center: CLLocationCoordinate2D(latitude: 45, longitude: -100),
+                span: MKCoordinateSpan(latitudeDelta: 40, longitudeDelta: 60))
+            map.stubRegion = browsed
+
+            coordinator.mapView(map, didUpdate: map.userLocation)
+            XCTAssertEqual(map.stubRegion.center.latitude, browsed.center.latitude)
+            XCTAssertEqual(map.userTrackingMode, .none)
+            map.delegate = nil
+        }
+    }
+
     func testMarkerButtonTogglesTheSavedSettingAndHidesOnlyTheMarker() async {
         await MainActor.run {
             let coordinator = makeLandmarkCoordinator()
