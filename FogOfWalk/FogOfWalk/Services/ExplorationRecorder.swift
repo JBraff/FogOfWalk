@@ -10,6 +10,8 @@ struct ExplorationRecorder {
     /// Bundled landmark data ingested around each new cell. Nil disables walk-time ingest.
     var landmarkSource: (any LandmarkDataProviding)? = nil
     var diagnostics: LocationDiagnosticRecording = LocationStudyDiagnostics.shared
+    /// Skips samples recorded from a plane. Nil records every sample.
+    var flightMode: FlightMode? = nil
 
     /// Connects everything that must happen per recorded location or new cell. Call once,
     /// at app launch, before any view exists.
@@ -17,9 +19,10 @@ struct ExplorationRecorder {
                         store: ExplorationStore,
                         landmarks: LandmarkStore,
                         geocoder: LocalityGeocoder,
-                        landmarkSource: (any LandmarkDataProviding)?) {
+                        landmarkSource: (any LandmarkDataProviding)?,
+                        flightMode: FlightMode? = nil) {
         let recorder = ExplorationRecorder(store: store, landmarks: landmarks,
-                                           landmarkSource: landmarkSource)
+                                           landmarkSource: landmarkSource, flightMode: flightMode)
         location.onLocationUpdate = { recorder.record($0) }
         store.onNewCell = { [geocoder] cell in geocoder.enqueue(cell) }
     }
@@ -29,9 +32,18 @@ struct ExplorationRecorder {
     func record(_ location: CLLocation) -> Bool {
         store.configure()
         let dayRollover = store.refreshForDayChangeIfNeeded()
+        if let flightMode {
+            let wasInFlight = flightMode.isInFlight
+            let (record, takeoff) = flightMode.shouldRecord(location)
+            if flightMode.isInFlight != wasInFlight {
+                diagnostics.recordLifecycle("flight_mode", detail: wasInFlight ? "ended" : "started")
+            }
+            guard record else { return removeTakeoff(takeoff) || dayRollover }
+        }
         let cell = GridMath.cellID(for: location.coordinate)
         let highlightGeneration = store.recentCellsGeneration
         let isNew = store.addCell(cell)
+        if isNew { flightMode?.noteNewCell(cell) }
         // Only real delivered samples become cells; no interpolation or haptics.
         var discoveries = 0
         if isNew {
@@ -53,5 +65,17 @@ struct ExplorationRecorder {
         diagnostics.recordDownstream(cell: cell, isNew: isNew,
                                      discoveries: discoveries, dayRollover: dayRollover)
         return isNew || dayRollover || store.recentCellsGeneration != highlightGeneration
+    }
+
+    /// Removes the cells a takeoff added before its speed gave the flight away. Returns
+    /// whether any were removed. After a failure they stay until Clear Flight Data.
+    private func removeTakeoff(_ cells: Set<CellID>) -> Bool {
+        guard !cells.isEmpty else { return false }
+        do {
+            return try FlightData.remove(cells: cells, from: store, landmarkStore: landmarks).cells > 0
+        } catch {
+            print("ExplorationRecorder: takeoff removal failed: \(error)")
+            return false
+        }
     }
 }

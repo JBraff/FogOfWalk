@@ -28,7 +28,8 @@ Map region change -> LandmarkSearchService -> bundled landmarks.sqlite -> Landma
 `ExplorationRecorder` converts each sample to a `CellID` through `GridMath`,
 handles day rollover, persists a newly visited cell through `ExplorationStore`,
 ingests nearby bundled landmarks, and checks landmark discovery for that cell. It
-is wired when the app launches, not by the map, so recording also works when iOS
+first asks `FlightMode` whether the sample comes from a plane, and records nothing
+while it does. It is wired when the app launches, not by the map, so recording also works when iOS
 relaunches the app in the background without a visible scene. When the map is
 on screen, its coordinator publishes an immutable `CellSnapshot` to the renderer,
 which draws the overlay on MapKit's background rendering threads.
@@ -56,6 +57,11 @@ which draws the overlay on MapKit's background rendering threads.
   only when a country is returned; existing known labels are preserved.
 - `GridSettings` owns persisted presentation settings. Its default storage is standard
   UserDefaults; isolated fixtures can select memory-only settings.
+- `FlightMode` keeps flights out of the history: two samples in a row at 360 km/h or more start
+  flight mode, which lasts until speed falls to taxiing pace, and the faster cells from the
+  takeoff just before are removed. `FlightData` finds flights recorded earlier from the
+  cells' visit times for Settings' Clear Flight Data, and removes flight cells together
+  with the landmarks only they found, in one Core Data save.
 - `BackupService` performs manual, versioned export/import of exploration and discovery
   state. Settings offers Merge, preserving existing history, or Replace with a second
   destructive confirmation. Replace writes the file's cells, labels and found landmarks

@@ -12,7 +12,7 @@ in the same change when behavior described here changes.
 FogOfWalk/
   FogOfWalk.xcodeproj                # Synchronized folders; no shared scheme (see AGENTS.md Build & test)
   FogOfWalk/
-    FogOfWalkApp.swift               # @main: creates the six environment objects; wires recording + re-arms tracking
+    FogOfWalkApp.swift               # @main: creates the seven environment objects; wires recording + re-arms tracking
     ContentView.swift                # Root: MapContainerView + StatsView HUD + sheets; day-rollover listeners
     Info.plist                       # Location + motion purpose strings, UIBackgroundModes [location],
                                      # single scene, CFBundleDisplayName = $(FOG_APP_DISPLAY_NAME)
@@ -33,9 +33,11 @@ FogOfWalk/
       DiscoveryStatsModel.swift      # Stats sheet model: counts, streaks, locality/state/country lists
       USState.swift                  # 50-state normalization for the States list
       BackupService.swift            # Versioned JSON export/import: merge or atomic replace
+      FlightData.swift               # Finds past flights from cell dates; removes flight cells and the landmarks only they found
     Services/
       LocationService.swift          # CLLocationManager wrapper: legacy tracking, Pause When Still, Study source switching
       ExplorationRecorder.swift      # The recording path (location → cell → landmark ingest/discovery); connect()
+      FlightMode.swift               # Skips samples at plane speed; reports the takeoff cells to remove
       StationaryLocationSource.swift # CLLocationUpdate.liveUpdates source (Pause When Still and Study); LocationSource enum
       LocationStudyDiagnostics.swift # Study-only opt-in JSONL capture; shadow sample validator
       StudyMotionReference.swift     # Study-only post-run Core Motion/pedometer history query
@@ -54,7 +56,7 @@ FogOfWalk/
       LandmarkDetailView.swift       # Sheet for a tapped discovered pin
       StatsView.swift                # Bottom HUD: "N discovered/visited" (tap flips) with a range menu (Today, 7 days, 30 days, Highlight Off), Paused, buttons
       DiscoveryStatsView.swift       # Stats sheet (Swift Charts)
-      SettingsView.swift             # Fog style picker, Show Landmarks and Boost Visited Areas switches; Pause When Still switch (normal Fog only); backup export/import; Study-only "Location Study" section
+      SettingsView.swift             # Fog style picker, Show Landmarks and Boost Visited Areas switches; Pause When Still switch (normal Fog only); Flight Mode status and Clear Flight Data; backup export/import; Study-only "Location Study" section
       LocationPermissionBanner.swift # Banner for denied location or While Using → Always upgrade
   FogOfWalkTests/                    # XCTest unit tests: roughly one <Type>Tests.swift per production type, plus
                                      # FogOfWalkTests.swift (GridMath) and StudyTrackingControlTests.swift (Study OFF)
@@ -107,6 +109,7 @@ CLLocationManager (legacy)                       CLLocationUpdate.liveUpdates(.f
                            ExplorationRecorder.record(_:)
                              store.configure()                       (no-op after first call)
                              store.refreshForDayChangeIfNeeded()     (resets "today" at midnight)
+                             flightMode.shouldRecord(location)       (a sample from a plane stops here; see Flights)
                              store.addCell(GridMath.cellID(for:))    (Core Data save + caches; onNewCell → geocoder;
                                                                       a known cell saves only on its first sample each day)
                              only when the cell is new:
@@ -135,7 +138,7 @@ Other flows:
 
 ### Environment objects
 
-Six `@MainActor @Observable` objects are created in `AppServices.init` during
+Seven `@MainActor @Observable` objects are created in `AppServices.init` during
 `FogOfWalkApp.init` (before any scene), injected at the
 `WindowGroup` with `.environment(...)`, and read with `@Environment(T.self)`:
 
@@ -147,10 +150,11 @@ Six `@MainActor @Observable` objects are created in `AppServices.init` during
 | `LocalityGeocoder` | Background reverse-geocoding queue for new and untagged cells |
 | `LandmarkStore` | Landmark rows and discovery state; owns the Wikidata migration |
 | `LandmarkSearchService` | Rate-limited ingest from the bundled landmark DB |
+| `FlightMode` | Whether samples are coming from a plane, and since when; read by the recorder and Settings |
 
 `LocationStudyDiagnostics.shared` is a singleton, not an environment object.
 `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor` on the app target makes every app type implicitly
-`@MainActor` unless marked otherwise. The explicit annotations on these six are redundant
+`@MainActor` unless marked otherwise. The explicit annotations on these seven are redundant
 but harmless.
 
 ### Location tracking
@@ -446,6 +450,63 @@ The Replace summary uses the reloaded current-grid counts and handles singular/p
 `SettingsView` exports through `ShareLink` and imports through `.fileImporter`. Backup is
 manual only: there is no CloudKit or automatic sync.
 
+### Flights
+
+Flights are not exploration. `FlightMode` (both identities) is asked about every sample in
+`ExplorationRecorder.record` before it becomes a cell:
+
+- The second sample in a row at `entrySpeed` (100 m/s, 360 km/h) or more starts flight mode.
+  That is faster than any car or high-speed train; the first such sample is skipped but may
+  be a position error. Flight mode lasts until a sample slower than `exitSpeed`
+  (30 m/s), so the slower descent and landing roll are skipped too and recording resumes while
+  taxiing. Samples in between add no cell, find no landmark and are not passed to
+  `recordDownstream`.
+- Speed is the sample's own when it reports one. Otherwise it is derived from the distance to
+  an earlier sample at least `minimumDerivedInterval` (10 s) before, as a range: either fix
+  may be off by its error radius. The slowest speed in the range must reach `entrySpeed` to
+  count as flying and the fastest must be under `exitSpeed` to count as landed, so a coarse
+  fix does neither. A sample whose speed is unknown changes nothing: it is skipped in flight
+  and recorded otherwise.
+- The takeoff run and climb are slower than `entrySpeed`. `FlightMode` keeps the cells first
+  visited at `takeoffSpeed` (40 m/s) or more, and starting flight mode returns those from the
+  `takeoffWindow` (10 minutes) before the last recorded sample for the recorder to remove. A
+  sample without a speed counts at the speed known up to 10 s before it. Known cells
+  revisited during a takeoff keep that day's visit.
+- The start time is saved under `com.fogofwalk.flightMode.since`, so an app relaunched during
+  a flight stays in flight mode. Flight mode still on after `maximumFlight` (24 hours) ends
+  at the next sample. Settings shows On or Off and the start time. There is no switch.
+  Changes are logged to a Study capture as `flight_mode`.
+
+`FlightData.remove(cells:from:landmarkStore:)` deletes cells and returns to not found every
+landmark that was within its radius of a removed cell and is within reach of no remaining one
+(`LandmarkStore.landmarksFound(onlyNear:keeping:)`). It chooses by position because a landmark
+over a flight's cells may have been found later, when the map first showed it. Like Replace it
+uses ordinary deletes and one save on the shared context, rolls back on failure, and then
+reloads both stores' caches, so the map repaints.
+
+**Clear Flight Data** in Settings runs `FlightData.scan`, which reads flights from the cells'
+`firstVisited` times (`findFlights`), since no speed is stored:
+
+1. Cells are sorted by time. Six or more within a second are dropped from the scan: a backup
+   import dating undated cells, whose times say nothing about movement.
+2. Speed is measured between anchor cells at least `speedWindow` (30 s) apart, because cells a
+   second apart are a 50 m grid step from their true distance. The last cell before a gap of
+   that length is always an anchor, so cells before a gap are measured with their own stretch.
+3. A flight is a run of speeds all between `takeoffSpeed` and `maximumSpeed` (400 m/s) that
+   reaches `entrySpeed` and covers `minimumFlightMeters` (50 km).
+4. The cells between the run's two end anchors are removed. An end anchor is removed only if
+   it was itself at `entrySpeed` within `certainEndInterval` (120 s) of its neighbour;
+   otherwise it may be the gate, reached or left across a gap. So up to `speedWindow` of the
+   takeoff run and landing roll stays, as does a burst of cells shorter than `minimumBurst`
+   recorded mid-flight between two gaps.
+5. A cell visited on more than one day is kept, unless it has two days and the second was
+   also during a flight. A cell flown over and walked later the same day has one day and
+   is removed: nothing stored tells the two apart.
+
+Settings lists the flights found (place names of the kept cells either side, date, squares)
+with the squares and landmarks removal would delete, offers a backup export, and removes only
+after the destructive alert. Removal scans again and deletes only cells both scans list. Nothing is stored about removed flights.
+
 ### Discovery Stats
 
 `DiscoveryStatsModel.refresh(context:)` makes one pass over all 50 m `VisitedCell`s and
@@ -508,7 +569,7 @@ in commit 938ef32, so ignore older docs that describe it.
 - **Code with no production caller:** `GridMath.cells(in:)`/`cellBounds(in:)` (the 10,000-cell
   cap, used only by tests), `ExplorationStore.deleteAllCells`/`visitedCellCount(in:)`, and
   `Coordinator.replaceFogOverlay`. The running app has no individual history editor. That is a
-  known gap for individual edits; confirmed backup replacement can replace the whole history.
+  known gap for individual edits; confirmed backup replacement can replace the whole history, and Clear Flight Data removes flights.
 - **Permission UI:** `LocationService.permissionPrompt` (`.denied` or `.upgradeToAlways`) drives
   `LocationPermissionBanner`. Dismissal is per prompt, so a later different problem still shows.
 - **Geocoding queue:** at most `LocalityGeocoder.maxQueueSize` (200) clusters. Newly walked
