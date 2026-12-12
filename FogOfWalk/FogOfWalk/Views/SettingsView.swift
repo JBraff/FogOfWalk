@@ -7,6 +7,7 @@ struct SettingsView: View {
     @Environment(LocationService.self) private var locationService
     @Environment(LandmarkSearchService.self) private var searchService
     @Environment(GridSettings.self)     private var gridSettings
+    @Environment(FlightMode.self)       private var flightMode
     @Environment(\.dismiss)             private var dismiss
 
     @State private var exportURL: URL?
@@ -17,6 +18,9 @@ struct SettingsView: View {
     @State private var pendingImport: BackupPayload?
     @State private var importErrorMessage = ""
     @State private var importSummaryMessage: String?
+    @State private var flightScan: FlightData.Scan?
+    @State private var flightMessage: String?
+    @State private var flightErrorMessage = ""
     @State private var study = LocationStudyDiagnostics.shared
     @State private var studyMessage: String?
     @State private var isQueryingMotion = false
@@ -87,6 +91,35 @@ struct SettingsView: View {
                     } footer: {
                         Text("Stops locating while your phone is still and starts again when you move, which should use less battery. This is experimental. A missed walk is one whose start iOS didn't record. Its time is when tracking caught up, and its distance is a straight line, so the walk was at least that long.")
                     }
+                }
+
+                Section {
+                    LabeledContent("Flight Mode", value: flightMode.isInFlight ? "On" : "Off")
+                        .accessibilityIdentifier("flightModeStatus")
+                    if let since = flightMode.since {
+                        Text("Not recording since \(since.formatted(date: .abbreviated, time: .shortened)).")
+                            .foregroundStyle(.secondary)
+                    }
+                    Button("Clear Flight Data…") { scanForFlights() }
+                        .accessibilityIdentifier("clearFlightData")
+                    if let flightMessage {
+                        Text(flightMessage).foregroundStyle(.secondary)
+                    }
+                    if !flightErrorMessage.isEmpty {
+                        Text(flightErrorMessage).foregroundStyle(.red)
+                    }
+                } header: {
+                    Text("Flights")
+                } footer: {
+                    Text("Flight Mode turns on by itself when you move at airplane speed, and no squares or landmarks are recorded until you slow down after landing. Clear Flight Data looks for flights recorded earlier and shows them before removing anything.")
+                }
+
+                if let flightScan {
+                    FlightCleanupControls(
+                        scan: flightScan, exportURL: exportURL,
+                        onExport: exportBackup,
+                        onRemove: removeFlights,
+                        onCancel: { self.flightScan = nil })
                 }
 
                 Section {
@@ -226,6 +259,36 @@ struct SettingsView: View {
         }
     }
 
+    private func scanForFlights() {
+        flightScan = nil
+        flightMessage = nil
+        flightErrorMessage = ""
+        do {
+            let scan = try FlightData.scan(store: store, landmarkStore: landmarkStore)
+            if scan.flights.isEmpty {
+                flightMessage = "No flights found in your history."
+            } else {
+                flightScan = scan
+            }
+        } catch {
+            flightErrorMessage = error.localizedDescription
+        }
+    }
+
+    private func removeFlights() {
+        guard let scan = flightScan else { return }
+        flightScan = nil
+        do {
+            // Scan again: a square walked since the list was shown is no longer a flight's.
+            let current = try FlightData.scan(store: store, landmarkStore: landmarkStore).cells
+            let removed = try FlightData.remove(cells: scan.cells.intersection(current), from: store,
+                                                landmarkStore: landmarkStore)
+            flightMessage = "Removed " + FlightCleanupControls.counts(squares: removed.cells, landmarks: removed.landmarks) + "."
+        } catch {
+            flightErrorMessage = error.localizedDescription
+        }
+    }
+
     private func handleImportResult(_ result: Result<URL, Error>) {
         pendingImport = nil
         importSummaryMessage = nil
@@ -310,5 +373,55 @@ struct BackupImportControls: View {
         } message: {
             Text("All existing map squares, their labels, and found landmarks will be replaced by this backup. Anything missing from the file will be removed. Landmarks near retained visited cells may be found again on a later launch. Export a backup first if you want to keep your current history.")
         }
+    }
+}
+
+/// Lists the flights a scan found. Removal needs a tap here and then the alert's confirmation.
+struct FlightCleanupControls: View {
+    let scan: FlightData.Scan
+    let exportURL: URL?
+    let onExport: () -> Void
+    let onRemove: () -> Void
+    let onCancel: () -> Void
+    @State private var showRemoveConfirmation = false
+
+    var body: some View {
+        Section {
+            ForEach(scan.flights) { flight in
+                LabeledContent(Self.title(for: flight),
+                               value: flight.start.formatted(date: .abbreviated, time: .omitted))
+            }
+            if let exportURL {
+                ShareLink(item: exportURL) {
+                    Label("Share Backup File", systemImage: "square.and.arrow.up")
+                }
+            } else {
+                Button("Export Backup First", action: onExport)
+            }
+            Button("Remove Flight Data…", role: .destructive) { showRemoveConfirmation = true }
+                .accessibilityIdentifier("removeFlightData")
+            Button("Cancel", role: .cancel, action: onCancel)
+        } header: {
+            Text("Flights Found")
+        } footer: {
+            Text("Removing these flights deletes \(Self.counts(squares: scan.cells.count, landmarks: scan.landmarks)). Squares you also visited on another day are kept, and a short stretch near an airport may remain. Export a backup first: importing it with Replace is the only way to undo this.")
+        }
+        .alert("Remove Flight Data?", isPresented: $showRemoveConfirmation) {
+            Button("Remove", role: .destructive, action: onRemove)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This deletes \(Self.counts(squares: scan.cells.count, landmarks: scan.landmarks)) and cannot be undone without a backup.")
+        }
+    }
+
+    static func title(for flight: FlightData.PastFlight) -> String {
+        let squares = "\(flight.cells.count) square\(flight.cells.count == 1 ? "" : "s")"
+        guard flight.origin != nil || flight.destination != nil else { return squares }
+        return "\(flight.origin ?? "Unknown") to \(flight.destination ?? "Unknown"), \(squares)"
+    }
+
+    static func counts(squares: Int, landmarks: Int) -> String {
+        "\(squares) square\(squares == 1 ? "" : "s") and "
+            + "\(landmarks) found landmark\(landmarks == 1 ? "" : "s")"
     }
 }

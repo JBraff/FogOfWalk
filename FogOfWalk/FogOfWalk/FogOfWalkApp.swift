@@ -47,6 +47,7 @@ struct FogOfWalkApp: App {
                 .environment(services.geocoder)
                 .environment(services.landmarkStore)
                 .environment(services.searchService)
+                .environment(services.flightMode)
                 .task {
                     // Requests permission if needed. Already-authorized tracking was
                     // re-armed in `init`, which also runs for scene-less background launches.
@@ -95,6 +96,7 @@ private struct AppServices {
     let geocoder: LocalityGeocoder
     let landmarkStore: LandmarkStore
     let searchService: LandmarkSearchService
+    let flightMode: FlightMode
 
     init() {
         let g = GridSettings()
@@ -104,11 +106,13 @@ private struct AppServices {
         let location = LocationService()
         let geocoder = LocalityGeocoder()
         let landmarkSource = LandmarkSearchService.bundledSource()
+        let flight = FlightMode()
         // Recording is owned by the app, not the map: when iOS relaunches the app in the
         // background (significant-location change) it may not create a scene, so neither
         // the map nor any view `.task` runs. Wire recording and re-arm tracking here.
         ExplorationRecorder.connect(location: location, store: s, landmarks: landmarks,
-                                    geocoder: geocoder, landmarkSource: landmarkSource)
+                                    geocoder: geocoder, landmarkSource: landmarkSource,
+                                    flightMode: flight)
         location.restartIfAuthorized(reason: .launch)
         locationService = location
         store = s
@@ -116,5 +120,6 @@ private struct AppServices {
         self.geocoder = geocoder
         landmarkStore = landmarks
         searchService = LandmarkSearchService(source: landmarkSource)
+        flightMode = flight
     }
 }

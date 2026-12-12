@@ -396,6 +396,20 @@ final class LandmarkStore {
         checkDiscovery(visitedCells: visitedCells)
     }
 
+    /// Found landmarks within their radius of a cell in `removed` and of none in `remaining`:
+    /// the ones that removing those cells leaves unsupported. Mutates nothing.
+    func landmarksFound(onlyNear removed: Set<CellID>, keeping remaining: Set<CellID>) -> [Landmark] {
+        allLandmarks.filter { landmark in
+            guard landmark.isDiscovered else { return false }
+            let coord = CLLocationCoordinate2D(latitude: landmark.latitude,
+                                               longitude: landmark.longitude)
+            return isWithinVisitedCells(coord: coord, radius: landmark.discoveryRadiusMeters,
+                                        cells: removed)
+                && !isWithinVisitedCells(coord: coord, radius: landmark.discoveryRadiusMeters,
+                                         cells: remaining)
+        }
+    }
+
     /// Precise check, mutation and persistence for an already-narrowed candidate list.
     @discardableResult
     private func discover(among candidates: [Landmark],
