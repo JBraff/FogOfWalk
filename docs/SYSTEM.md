@@ -173,7 +173,8 @@ of the next walk. With it on, the blue dot and follow stay available, significan
 monitoring keeps running as a relaunch safety net, and legacy tracking takes over whenever
 the live source cannot run or appears to have missed a walk, until the phone has stayed put
 for five minutes or the app next returns to the foreground. Settings lists the past week's
-missed walks with a straight-line minimum distance for each. Whether this saves battery is
+missed walks with a straight-line minimum distance for each. It also shows when the current pause began
+and how long tracking has been paused in the past 24 hours. Whether this saves battery is
 not measured. See the
 [prototype record](evidence/automatic-pause-resume-prototype.md) for the focused
 trial and evidence limits.

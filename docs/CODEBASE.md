@@ -208,6 +208,15 @@ which is 1.5 km at 25 m/s; a fix with no speed is judged at 200 m. A legacy fix 
 fallback gets no allowance, since the start was already missed. The log is kept for a week under
 `com.fogofwalk.pauseWhenStill.missedWalks`, and Settings lists it under the switch.
 
+Paused time: a pause opens when the live source reports the phone still and closes when it
+reports movement or `syncSourceWithPauseWhenStill` chooses legacy (switch off, fallback, lost
+Always). A foreground replacement or a relaunched live source continues the open pause, so one
+left open when iOS ended the app counts until the app runs again. Closed pauses from the past
+day are kept under `com.fogofwalk.pauseWhenStill.pauses`, and the open one's start under
+`com.fogofwalk.pauseWhenStill.pauseStartedAt`. Times are wall-clock. Settings shows the start of
+the current pause in the status line and `pausedDuration` (the past 24 hours, clipped to that
+window) below it, refreshed each minute. Study keeps none of this.
+
 The setting lives on `LocationService`, not `GridSettings`, because the source must be chosen
 at launch before any view exists.
 

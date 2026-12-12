@@ -109,6 +109,15 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     private(set) var missedWalks: [MissedWalk]
     static let missedWalksKey = "com.fogofwalk.pauseWhenStill.missedWalks"
     static let missedWalkRetention: TimeInterval = 7 * 24 * 60 * 60
+    /// Pauses that ended in the past day, oldest first, and the start of the current one. A
+    /// pause runs from the live source's first report that the phone is still until it reports
+    /// movement or legacy tracking takes over. A replaced or relaunched live source continues
+    /// it, so a pause left open when iOS ended the app counts until the app runs again.
+    @ObservationIgnored private var pauses: [DateInterval]
+    private(set) var pauseStartedAt: Date?
+    static let pausesKey = "com.fogofwalk.pauseWhenStill.pauses"
+    static let pauseStartedAtKey = "com.fogofwalk.pauseWhenStill.pauseStartedAt"
+    static let pauseRetention: TimeInterval = 24 * 60 * 60
 
     /// Normal Fog keeps the blue dot with either source: the map already drops its own
     /// location request in the background. Study's live arm turns the dot off.
@@ -129,9 +138,41 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
             }
         }
         switch liveStationary {
-        case true?:  return "Paused: your phone is still."
+        case true?:
+            guard let pauseStartedAt else { return "Paused: your phone is still." }
+            let since = Calendar.current.isDateInToday(pauseStartedAt)
+                ? pauseStartedAt.formatted(date: .omitted, time: .shortened)
+                : pauseStartedAt.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+            return "Paused since \(since): your phone is still."
         case false?: return "Tracking: your phone is moving."
         case nil:    return "Starting…"
+        }
+    }
+
+    /// How long Pause When Still has paused tracking in the `window` before `now`, for Settings.
+    func pausedDuration(inPast window: TimeInterval = pauseRetention, now: Date = Date()) -> TimeInterval {
+        let from = now.addingTimeInterval(-window)
+        let current = pauseStartedAt.map { [DateInterval(start: $0, end: max($0, now))] } ?? []
+        return (pauses + current).reduce(0) {
+            $0 + max(0, min($1.end, now).timeIntervalSince(max($1.start, from)))
+        }
+    }
+
+    /// Opens a pause when the live source reports the phone still and closes it when the
+    /// phone moves or legacy tracking takes over.
+    private func notePause(still: Bool) {
+        guard !isStudyApp, still != (pauseStartedAt != nil) else { return }
+        let now = Date()
+        if still {
+            pauseStartedAt = now
+            defaults.set(now, forKey: Self.pauseStartedAtKey)
+        } else if let start = pauseStartedAt {
+            pauses = (pauses + [DateInterval(start: start, end: max(start, now))]).filter {
+                now.timeIntervalSince($0.end) < Self.pauseRetention
+            }
+            pauseStartedAt = nil
+            defaults.removeObject(forKey: Self.pauseStartedAtKey)
+            defaults.set(try? JSONEncoder().encode(pauses), forKey: Self.pausesKey)
         }
     }
 
@@ -204,6 +245,9 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
             && (!sameBoot || defaults.bool(forKey: Self.restingPointAssumedKey))
         self.missedWalks = self.isStudyApp ? [] : defaults.data(forKey: Self.missedWalksKey)
             .flatMap { try? JSONDecoder().decode([MissedWalk].self, from: $0) } ?? []
+        self.pauses = self.isStudyApp ? [] : defaults.data(forKey: Self.pausesKey)
+            .flatMap { try? JSONDecoder().decode([DateInterval].self, from: $0) } ?? []
+        self.pauseStartedAt = self.isStudyApp ? nil : defaults.object(forKey: Self.pauseStartedAtKey) as? Date
         self.makeStationarySource = makeStationarySource
         super.init()
         manager.delegate                           = self
@@ -281,6 +325,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         let wanted: LocationSource =
             pauseWhenStill && !liveSourceFailed && manager.authorizationStatus == .authorizedAlways
             ? .liveUpdates : .legacy
+        if wanted == .legacy { notePause(still: false) }
         guard wanted != locationSource else { return }
         // Moving to the live source, `startStationarySource` stops the legacy services.
         if wanted == .legacy {
@@ -508,6 +553,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
             if liveStationary != stationary {
                 diagnostics.recordLifecycle("live_stationary", detail: "\(stationary)")
                 liveStationary = stationary
+                notePause(still: stationary)
                 studySourceStatus = stationary ? "Framework reports stationary" : "Framework reports nonstationary"
                 // The last recorded fix is where the phone rests; a fresh fix below replaces it.
                 // A relaunched app has none yet and keeps the saved resting point. A fix the
