@@ -223,6 +223,7 @@ struct MapContainerView: UIViewRepresentable {
         Self.pauseLocationDisplay(scenePhase == .background, on: mapView,
                                   coordinator: context.coordinator,
                                   allowed: locationService.usesMapLocation)
+        context.coordinator.sceneChanged(to: scenePhase, mapView: mapView)
         context.coordinator.store         = store
         context.coordinator.gridSettings  = gridSettings
         context.coordinator.landmarkStore = landmarkStore
@@ -243,6 +244,7 @@ struct MapContainerView: UIViewRepresentable {
         // Navigate to target if it's new
         if let target = navigateTo, target.id != coordinator.lastNavigationTargetID {
             Self.navigate(mapView, to: target)
+            coordinator.zoomsInOnNextFix = false
             coordinator.lastNavigationTargetID = target.id
         }
 
@@ -274,8 +276,12 @@ struct MapContainerView: UIViewRepresentable {
         /// Set while recenter's zoom-in animates; follow starts when it ends, so entering
         /// follow mode does not cut the zoom short.
         var followsAfterRecenterZoom = false
-        /// Set once the first location fix has been handled, so only launch zooms in.
-        var handledFirstLocationFix = false
+        /// Set when the app opens. MapKit starts at country scale and follow mode keeps
+        /// whatever zoom the map has, so opening zooms a far-out map to a neighborhood once
+        /// a location is known. iOS often launches the app in the background to record,
+        /// so this waits for the app to be opened rather than for the first fix.
+        var zoomsInOnNextFix = false
+        private var lastScenePhase: ScenePhase?
 
         // Fog is now an MKOverlay; MapKit holds the strong references.
         weak var fogOverlay:          FogOverlay?
@@ -487,13 +493,26 @@ struct MapContainerView: UIViewRepresentable {
             if let trackingButton { MapContainerView.updateTrackingButton(trackingButton, mode: mode) }
         }
 
-        /// MapKit opens at country scale and follow mode keeps that zoom, so the first fix
-        /// zooms to a neighborhood like the recenter button. Skipped if the user has already
-        /// moved the map away from their location.
         func mapView(_ mapView: MKMapView, didUpdate userLocation: MKUserLocation) {
-            guard !handledFirstLocationFix, userLocation.location != nil else { return }
-            handledFirstLocationFix = true
-            guard mapView.userTrackingMode != .none else { return }
+            zoomInIfOpened(mapView)
+        }
+
+        /// Re-arms the zoom-in each time the app comes to the foreground.
+        func sceneChanged(to phase: ScenePhase, mapView: MKMapView) {
+            let wasActive = lastScenePhase == .active
+            lastScenePhase = phase
+            guard phase == .active, !wasActive else { return }
+            zoomsInOnNextFix = true
+            zoomInIfOpened(mapView)
+        }
+
+        /// Zooms to a neighborhood around the user and follows, like the recenter button,
+        /// but only while the app is open and the map is zoomed out farther than that.
+        func zoomInIfOpened(_ mapView: MKMapView) {
+            guard zoomsInOnNextFix, lastScenePhase == .active, mapView.showsUserLocation,
+                  let user = mapView.userLocation.location?.coordinate else { return }
+            zoomsInOnNextFix = false
+            guard MapContainerView.recenterRegion(from: mapView.region, user: user) != nil else { return }
             MapContainerView.recenter(mapView, coordinator: self)
         }
 

@@ -115,47 +115,69 @@ final class MapLocationControlTests: XCTestCase {
         }
     }
 
-    func testFirstLocationFixZoomsInFromLaunchScaleOnce() async {
+    func testOpeningZoomsInAFarOutMapEvenAfterABackgroundLaunch() async {
         await MainActor.run {
             let coordinator = makeLandmarkCoordinator()
             let map = RecenterMapView()
             map.showsUserLocation = true
             map.delegate = coordinator
             map.setUserTrackingMode(.follow, animated: false)
-            let launch = MKCoordinateRegion(
+            let countryScale = MKCoordinateRegion(
                 center: CLLocationCoordinate2D(latitude: 45, longitude: -100),
                 span: MKCoordinateSpan(latitudeDelta: 40, longitudeDelta: 60))
-            map.stubRegion = launch
+            map.stubRegion = countryScale
 
+            // iOS launched the app in the background to record: fixes there change nothing.
+            coordinator.sceneChanged(to: .background, mapView: map)
             coordinator.mapView(map, didUpdate: map.userLocation)
+            XCTAssertEqual(map.stubRegion.span.latitudeDelta, countryScale.span.latitudeDelta)
+
+            coordinator.sceneChanged(to: .active, mapView: map)
             XCTAssertEqual(map.stubRegion.center.latitude, 40.7, accuracy: 1e-9)
             XCTAssertEqual(map.stubRegion.span.latitudeDelta * 111_000,
                            MapContainerView.neighborhoodMeters, accuracy: 50)
             coordinator.mapView(map, regionDidChangeAnimated: true)
             XCTAssertEqual(map.userTrackingMode, .follow)
 
-            // Later fixes never re-zoom, even after the user zooms back out.
-            map.stubRegion = launch
+            // While open, later fixes keep a zoom the user chose.
+            map.stubRegion = countryScale
             coordinator.mapView(map, didUpdate: map.userLocation)
-            XCTAssertEqual(map.stubRegion.span.latitudeDelta, launch.span.latitudeDelta)
+            XCTAssertEqual(map.stubRegion.span.latitudeDelta, countryScale.span.latitudeDelta)
+
+            // Each reopen zooms in again.
+            coordinator.sceneChanged(to: .inactive, mapView: map)
+            coordinator.sceneChanged(to: .background, mapView: map)
+            coordinator.sceneChanged(to: .active, mapView: map)
+            XCTAssertEqual(map.stubRegion.center.latitude, 40.7, accuracy: 1e-9)
             map.delegate = nil
         }
     }
 
-    func testFirstLocationFixKeepsAMapTheUserAlreadyMoved() async {
+    func testOpeningWaitsForAFixAndKeepsANeighborhoodZoom() async {
         await MainActor.run {
             let coordinator = makeLandmarkCoordinator()
             let map = RecenterMapView()
             map.showsUserLocation = true
             map.delegate = coordinator
-            let browsed = MKCoordinateRegion(
+            map.stubUser.fix = nil
+            map.stubRegion = MKCoordinateRegion(
                 center: CLLocationCoordinate2D(latitude: 45, longitude: -100),
                 span: MKCoordinateSpan(latitudeDelta: 40, longitudeDelta: 60))
-            map.stubRegion = browsed
 
+            coordinator.sceneChanged(to: .active, mapView: map)
+            XCTAssertEqual(map.stubRegion.center.latitude, 45)
+            map.stubUser.fix = CLLocation(latitude: 40.7, longitude: -74)
             coordinator.mapView(map, didUpdate: map.userLocation)
-            XCTAssertEqual(map.stubRegion.center.latitude, browsed.center.latitude)
-            XCTAssertEqual(map.userTrackingMode, .none)
+            XCTAssertEqual(map.stubRegion.center.latitude, 40.7, accuracy: 1e-9)
+
+            // A map already at neighborhood scale or closer is left alone on reopen.
+            let street = MKCoordinateRegion(
+                center: CLLocationCoordinate2D(latitude: 41, longitude: -74),
+                span: MKCoordinateSpan(latitudeDelta: 0.004, longitudeDelta: 0.003))
+            map.stubRegion = street
+            coordinator.sceneChanged(to: .background, mapView: map)
+            coordinator.sceneChanged(to: .active, mapView: map)
+            XCTAssertEqual(map.stubRegion.center.latitude, street.center.latitude)
             map.delegate = nil
         }
     }
@@ -330,7 +352,7 @@ private final class FollowStateMapView: MKMapView {
 private final class RecenterMapView: MKMapView {
     var stubRegion = MKCoordinateRegion()
     private var mode: MKUserTrackingMode = .none
-    private let stubUser = StubUserLocation()
+    let stubUser = StubUserLocation()
 
     override var userLocation: MKUserLocation { stubUser }
     override var region: MKCoordinateRegion {
@@ -349,5 +371,6 @@ private final class RecenterMapView: MKMapView {
 }
 
 private final class StubUserLocation: MKUserLocation {
-    override var location: CLLocation? { CLLocation(latitude: 40.7, longitude: -74) }
+    var fix: CLLocation? = CLLocation(latitude: 40.7, longitude: -74)
+    override var location: CLLocation? { fix }
 }
