@@ -649,6 +649,8 @@ final class StationaryLocationSourceTests: XCTestCase {
             let h = LiveTestHarness(isStudyApp: false, pauseWhenStill: true, defaults: defaults)
             XCTAssertEqual(h.service.pausedDuration(now: now), 3 * hour, accuracy: 1,
                            "Two hours of the straddling pause and the whole recent one")
+            XCTAssertEqual(h.service.pausedDuration(inPast: hour, now: now.addingTimeInterval(-90 * 60)), 30 * 60, accuracy: 1,
+                           "An hour-long window catches only the last half hour of the recent pause")
 
             h.service.requestPermissionAndStart()
             h.source.emit(location: sample(latitude: 40), stationary: true)

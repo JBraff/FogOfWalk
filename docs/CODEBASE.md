@@ -218,8 +218,8 @@ Always). A foreground replacement or a relaunched live source continues the open
 left open when iOS ended the app counts until the app runs again. Closed pauses from the past
 day are kept under `com.fogofwalk.pauseWhenStill.pauses`, and the open one's start under
 `com.fogofwalk.pauseWhenStill.pauseStartedAt`. Times are wall-clock. Settings shows the start of
-the current pause in the status line and `pausedDuration` (the past 24 hours, clipped to that
-window) below it, refreshed each minute. Study keeps none of this.
+the current pause in the status line and `pausedDuration` (the past hour and the past 24 hours, each
+clipped to its window) below it, refreshed each minute. Study keeps none of this.
 
 The setting lives on `LocationService`, not `GridSettings`, because the source must be chosen
 at launch before any view exists.
