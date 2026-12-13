@@ -60,8 +60,10 @@ struct SettingsView: View {
                         if locationService.pauseWhenStill,
                            locationService.locationSource == .liveUpdates || locationService.pausedDuration() > 0 {
                             TimelineView(.everyMinute) { context in
-                                let paused = Duration.seconds(locationService.pausedDuration(now: context.date))
-                                Text("Paused \(paused.formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))) in the past 24 hours.")
+                                let format = Duration.UnitsFormatStyle(allowedUnits: [.hours, .minutes], width: .abbreviated)
+                                let lastHour = Duration.seconds(locationService.pausedDuration(inPast: 60 * 60, now: context.date))
+                                let lastDay = Duration.seconds(locationService.pausedDuration(now: context.date))
+                                Text("Paused \(lastHour.formatted(format)) in the past hour and \(lastDay.formatted(format)) in the past 24 hours.")
                                     .foregroundStyle(.secondary)
                                     .accessibilityIdentifier("pauseWhenStillPausedTime")
                             }
