@@ -148,6 +148,14 @@ final class GridSettings {
         }
     }
 
+    /// Shows experimental and cleanup settings on this phone. Off by default; seven taps on
+    /// the Version row in Settings turn it on.
+    var adminMode: Bool {
+        didSet {
+            defaults?.set(adminMode, forKey: Keys.adminMode)
+        }
+    }
+
     private enum Keys {
         static let todayHighlight = "com.fogofwalk.todayHighlight"
         static let highlightRange = "com.fogofwalk.highlightRange"
@@ -158,6 +166,7 @@ final class GridSettings {
         static let showLocationMarker = "com.fogofwalk.showLocationMarker"
         // Start fresh with the enabled default for installs that used the original off-by-default key.
         static let boostVisitedAreas = "com.fogofwalk.boostVisitedAreas.v2"
+        static let adminMode = "com.fogofwalk.adminMode"
     }
 
     /// The cutoff date for highlighting: the start of the range's first day when active, nil
@@ -180,5 +189,6 @@ final class GridSettings {
         fogStyle       = defaults?.string(forKey: Keys.fogStyle).flatMap(FogStyle.init(rawValue:)) ?? .original
         showLocationMarker = defaults?.object(forKey: Keys.showLocationMarker) as? Bool ?? true
         boostVisitedAreas = defaults?.object(forKey: Keys.boostVisitedAreas) as? Bool ?? true
+        adminMode = defaults?.bool(forKey: Keys.adminMode) ?? false
     }
 }

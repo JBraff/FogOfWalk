@@ -100,6 +100,7 @@ private struct AppServices {
 
     init() {
         let g = GridSettings()
+        if !g.adminMode { LocationService.restorePauseWhenStillDefault(in: .standard) }
         let s = ExplorationStore()
         s.configure()
         let landmarks = LandmarkStore(container: s.container)
