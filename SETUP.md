@@ -84,6 +84,7 @@ check that the code compiles, but it does not run the tests.
 | `CFBundleDisplayName` | `$(FOG_APP_DISPLAY_NAME)`: `Fog-Of-Walk` by default, overridden for the Study app |
 | `UIBackgroundModes` | Array → Item 0: `location` |
 | `UIApplicationSupportsMultipleScenes` | `false` |
+| `ITSAppUsesNonExemptEncryption` | `false`: the app has no networking or cryptography of its own, so TestFlight skips the export-compliance question. Revisit if that changes. |
 
 There is no legacy `NSLocationAlwaysUsageDescription` key — only the combined
 `...AndWhenInUseUsageDescription` string above is needed on the deployment targets this app
