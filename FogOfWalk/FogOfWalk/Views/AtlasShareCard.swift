@@ -160,8 +160,8 @@ enum AtlasShareCard {
         }
     }
 
-    private static func drawFog(over points: [CGPoint], cellSize: CGFloat, in bounds: CGRect,
-                                context: CGContext) {
+    static func drawFog(over points: [CGPoint], cellSize: CGFloat, in bounds: CGRect,
+                        context: CGContext) {
         context.saveGState()
         defer { context.restoreGState() }
         // The clearings erase the fog only, not the map under it.

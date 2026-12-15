@@ -583,8 +583,8 @@ positions: white for explored before the period, blue for visited again, gold fo
 That plain thumbnail shows first. `AtlasFootprint.map(of:)` then photographs the light map
 over the same ground (`layout(of:).mapRect`) with `MKMapSnapshotter` as the card scrolls into
 view, keeps it in memory for the life of the app, and the card is redrawn with the map under
-the share image's Dusk fog: clearings where explored before, blue and gold tints for the
-period. Offline, the plain thumbnail stays.
+the share image's Dusk fog, drawn by the same `AtlasShareCard.drawFog` so the clearings glow
+the same way, with round blue and gold tints for the period. Offline, the plain thumbnail stays.
 
 Tapping a card opens `AtlasShareView`. `AtlasShareCard.image(for:cells:)` photographs the
 light map with `MKMapSnapshotter` (it needs the network) and `render` draws over it: dark

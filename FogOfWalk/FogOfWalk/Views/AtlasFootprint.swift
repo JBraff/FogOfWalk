@@ -82,6 +82,8 @@ enum AtlasFootprint {
         let centres: [CGPoint]
         /// Drawn cell side in points.
         let side: CGFloat
+        /// A cell's true side in points, which can be far below `side`.
+        let cellSide: CGFloat
         /// The ground the thumbnail covers.
         let mapRect: MKMapRect
     }
@@ -100,12 +102,12 @@ enum AtlasFootprint {
         }
         let mapRect = MKMapRect(x: box.midX - size.width / 2 / fit, y: box.midY - size.height / 2 / fit,
                                 width: size.width / fit, height: size.height / fit)
-        return Layout(centres: centres, side: side, mapRect: mapRect)
+        return Layout(centres: centres, side: side, cellSide: cell * fit, mapRect: mapRect)
     }
 
-    /// - Parameter map: a picture of `layout(of:).mapRect`. With one, cells explored before
-    ///   the period are clearings in dark fog and the period's cells are tinted; without,
-    ///   every cell is a flat square on plain fog.
+    /// - Parameter map: a picture of `layout(of:).mapRect`. With one, every cell is a glowing
+    ///   clearing in the share image's fog and the period's cells are tinted; without, every
+    ///   cell is a flat square on plain fog.
     static func image(cells: [(id: CellID, kind: AtlasCellKind)], isDark: Bool, map: UIImage? = nil,
                       size: CGSize = size, scale: CGFloat = 2) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
@@ -119,21 +121,26 @@ enum AtlasFootprint {
                 guard let layout else { return }
                 for (index, entry) in cells.enumerated() where entry.kind == kind {
                     let centre = layout.centres[index]
-                    context.fill(CGRect(x: centre.x - layout.side / 2, y: centre.y - layout.side / 2,
-                                        width: layout.side, height: layout.side))
+                    let rect = CGRect(x: centre.x - layout.side / 2, y: centre.y - layout.side / 2,
+                                      width: layout.side, height: layout.side)
+                    // Round over the map, so the glow of the clearing shows around the tint.
+                    if map == nil { context.fill(rect) } else { context.fillEllipse(in: rect) }
                 }
             }
 
-            if let map {
+            if let map, let layout {
                 map.draw(in: bounds)
-                // The clearings erase the fog only, not the map under it.
-                context.beginTransparencyLayer(auxiliaryInfo: nil)
-                context.setFillColor(AtlasShareCard.fogColor.cgColor)
-                context.fill(bounds)
-                context.setBlendMode(.clear)
-                [AtlasCellKind.before, .visitedAgain, .new].forEach(fill)
-                context.setBlendMode(.normal)
-                context.endTransparencyLayer()
+                // The share image's fog and glowing clearings, drawn in its units so a
+                // thumbnail is lit the same way.
+                let shrink = size.width / AtlasShareCard.size.width
+                context.saveGState()
+                context.scaleBy(x: shrink, y: shrink)
+                AtlasShareCard.drawFog(
+                    over: layout.centres.map { CGPoint(x: $0.x / shrink, y: $0.y / shrink) },
+                    cellSize: layout.cellSide / shrink,
+                    in: CGRect(x: 0, y: 0, width: size.width / shrink, height: size.height / shrink),
+                    context: context)
+                context.restoreGState()
             } else {
                 context.setFillColor(AtlasPalette.fog(isDark: isDark).cgColor)
                 context.fill(bounds)
