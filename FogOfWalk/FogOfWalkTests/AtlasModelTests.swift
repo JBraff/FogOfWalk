@@ -40,13 +40,26 @@ final class AtlasModelTests: XCTestCase {
 
     // MARK: - Counts
 
-    func testTotalsCountAreasAndVisits() async {
+    func testTotalsCountAreasAndPopularity() async {
         await MainActor.run {
             let atlas = Atlas(cells: [cell(0, first: now), cell(1, first: daysAgo(10), days: 4),
                                       cell(2, first: daysAgo(40), days: 0)])
             XCTAssertEqual(atlas.total.areas, 3)
-            XCTAssertEqual(atlas.total.visits, 6, "Every area counts at least one visit")
+            XCTAssertEqual(atlas.total.popularity, 0.6, accuracy: 0.0001,
+                           "Every area counts at least one day; missing areas of the top 10 count zero")
         }
+    }
+
+    func testPopularityAveragesTheMostWalkedAreas() {
+        XCTAssertEqual(AtlasPopularity.score(days: Array(repeating: 1, count: 500)), 1,
+                       "A drive across a large city scores 1")
+        let town = [30, 25, 20, 12, 12, 10, 8, 8, 5, 5] + Array(repeating: 1, count: 40)
+        XCTAssertEqual(AtlasPopularity.score(days: town), 13.5, accuracy: 0.0001,
+                       "Only the 10 most-walked areas count")
+        XCTAssertEqual(AtlasPopularity.score(days: [40]), 4, "A single spot is held down")
+        XCTAssertEqual(AtlasPopularity.score(days: []), 0)
+        XCTAssertEqual(AtlasFormat.days(13.5, locale: Locale(identifier: "en_US")), "14")
+        XCTAssertEqual(AtlasFormat.days(1, locale: Locale(identifier: "en_US")), "1.0")
     }
 
     func testAreaShrinksWithLatitude() async {
@@ -83,7 +96,7 @@ final class AtlasModelTests: XCTestCase {
             XCTAssertEqual(oregon?.cityCount, 2)
             XCTAssertEqual(oregon?.stateCount, 0)
             XCTAssertEqual(oregon?.firstVisit, daysAgo(30))
-            XCTAssertEqual(oregon?.visits, 6)
+            XCTAssertEqual(oregon?.popularity ?? 0, 0.6, accuracy: 0.0001)
 
             let unitedStates = atlas.places(.countries).first { $0.name == "United States" }
             XCTAssertEqual(unitedStates?.areaCount, 4)
@@ -120,21 +133,17 @@ final class AtlasModelTests: XCTestCase {
         }
     }
 
-    func testPlacesSortByAreasOrByVisits() async {
+    func testPopularSortPrefersOftenWalkedPlacesOverLargeOnes() async {
         await MainActor.run {
-            var cells: [AtlasCell] = []
-            // Alder: 3 areas walked once each. Birch: 2 areas walked on 5 days each.
-            cells += [cell(0, first: daysAgo(40), locality: "Alder"),
-                      cell(1, first: daysAgo(40), locality: "Alder"),
-                      cell(2, first: daysAgo(1), locality: "Alder")]
-            cells += [cell(3, first: daysAgo(2), days: 5, locality: "Birch"),
-                      cell(4, first: daysAgo(2), days: 5, locality: "Birch")]
+            // Alder: 60 areas crossed once. Birch: 12 areas walked on 5 days each.
+            let cells = (0..<60).map { cell(Int32($0), first: daysAgo(40), locality: "Alder") }
+                + (0..<12).map { cell(Int32(100 + $0), first: daysAgo(2), days: 5, locality: "Birch") }
             let atlas = Atlas(cells: cells)
 
             let discovered = atlas.places(.cities, sortedBy: .discovered)
             XCTAssertEqual(discovered.map(\.name), ["Alder", "Birch"])
-            XCTAssertEqual(discovered.map(\.areaCount), [3, 2])
-            XCTAssertEqual(discovered.map(\.visits), [3, 10])
+            XCTAssertEqual(discovered.map(\.areaCount), [60, 12])
+            XCTAssertEqual(discovered.map(\.popularity), [1, 5])
             XCTAssertEqual(atlas.places(.cities, sortedBy: .popular).map(\.name), ["Birch", "Alder"])
         }
     }
@@ -145,6 +154,10 @@ final class AtlasModelTests: XCTestCase {
                                       cell(2, first: now, days: 2, locality: "Mango")])
             XCTAssertEqual(atlas.places(.cities, sortedBy: .discovered).map(\.name), ["Mango", "Apple", "Zebra"])
             XCTAssertEqual(atlas.places(.cities, sortedBy: .popular).map(\.name), ["Mango", "Apple", "Zebra"])
+            let even = Atlas(cells: (0..<10).map { cell(Int32($0), first: now, locality: "Small") }
+                                 + (0..<12).map { cell(Int32(20 + $0), first: now, locality: "Large") })
+            XCTAssertEqual(even.places(.cities, sortedBy: .popular).map(\.name), ["Large", "Small"],
+                           "Equal popularity falls back to areas")
         }
     }
 
@@ -189,12 +202,12 @@ final class AtlasModelTests: XCTestCase {
                            "The geocoder's Unknown label is not a city")
             XCTAssertEqual(model.atlas.places(.countries).first { $0.name == "Australia" }?.stateCount, 0)
             XCTAssertEqual(model.total.areas, 5)
-            XCTAssertEqual(model.total.visits, 11)
+            XCTAssertEqual(model.total.popularity, 1.1, accuracy: 0.0001)
             XCTAssertEqual(model.placesByLevel[.cities]?.count, 4)
 
             model.level = .states
             XCTAssertEqual(model.places.map(\.name), ["California"])
-            XCTAssertEqual(model.places.first?.visits, 8)
+            XCTAssertEqual(model.places.first?.popularity ?? 0, 0.8, accuracy: 0.0001)
         }
     }
 

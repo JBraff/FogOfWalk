@@ -11,7 +11,7 @@ final class AtlasShareCardTests: XCTestCase {
     private func place(_ level: AtlasLevel, _ name: String, areas: Int, squareKilometers: Double,
                        states: Int = 0, cities: Int = 0, firstVisit: Date? = nil) -> AtlasPlace {
         AtlasPlace(level: level, name: name, key: name, cellIndices: Array(0..<areas), firstVisit: firstVisit,
-                   squareKilometers: squareKilometers, visits: areas, stateCount: states, cityCount: cities)
+                   squareKilometers: squareKilometers, popularity: 1, stateCount: states, cityCount: cities)
     }
 
     private func cellID(latitude: Double, longitude: Double) -> CellID {
