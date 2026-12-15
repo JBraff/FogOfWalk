@@ -25,6 +25,13 @@ enum USState {
 
     static let count = abbreviationToFullName.count
 
+    /// Whether a US state could lie at this coordinate: a loose box around the 50 states,
+    /// Hawaii and the Aleutians included. Other countries reuse the abbreviations ("WA" is
+    /// also Western Australia), so a label from outside the box is not a US state.
+    static func couldContain(latitude: Double, longitude: Double) -> Bool {
+        (18...72).contains(latitude) && (longitude <= -66 || longitude >= 172)
+    }
+
     /// Resolves a raw geocoded value (abbreviation or full name, any case) to its
     /// canonical full name. Returns `nil` if the value isn't one of the 50 US states
     /// (e.g. a foreign province/region, or an unrecognized string).

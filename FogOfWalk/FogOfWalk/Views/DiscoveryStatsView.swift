@@ -6,6 +6,7 @@ import SwiftUI
 struct DiscoveryStatsView: View {
     @Environment(ExplorationStore.self)  private var store
     @Environment(LandmarkStore.self)     private var landmarkStore
+    @Environment(GridSettings.self)      private var gridSettings
     @Environment(\.dismiss)              private var dismiss
 
     var onNavigate: ((MapNavigationTarget) -> Void)?
@@ -18,6 +19,7 @@ struct DiscoveryStatsView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: 24) {
+                        if gridSettings.adminMode { atlasLink }
                         summaryCards
                         weeklyChart
                         localitySection(scrollTo: proxy)
@@ -41,6 +43,36 @@ struct DiscoveryStatsView: View {
                 model.refresh(context: store.viewContext)
             }
         }
+    }
+
+    // MARK: - Atlas prototype
+
+    /// Admin mode only: opens the prototype atlas of places and their share images.
+    private var atlasLink: some View {
+        NavigationLink {
+            AtlasView(onNavigate: onNavigate)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "globe.americas.fill")
+                    .font(.title2)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Your Atlas")
+                        .font(.headline)
+                    Text("Prototype \u{00B7} Admin Mode")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(14)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("atlasLink")
     }
 
     // MARK: - Summary cards
