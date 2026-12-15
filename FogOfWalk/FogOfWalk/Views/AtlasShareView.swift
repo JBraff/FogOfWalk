@@ -13,7 +13,7 @@ struct AtlasShareView: View {
         case failed
     }
 
-    @State private var style = AtlasShareStyle.dusk
+    @State private var style = AtlasShareStyle.satellite
     /// What has been made so far, by look.
     @State private var phases: [AtlasShareStyle: Phase] = [:]
 
@@ -23,7 +23,7 @@ struct AtlasShareView: View {
         ScrollView {
             VStack(spacing: 16) {
                 Picker("Look", selection: $style) {
-                    ForEach(AtlasShareStyle.allCases) { style in
+                    ForEach(AtlasShareStyle.choices) { style in
                         Text(style.title).tag(style)
                     }
                 }

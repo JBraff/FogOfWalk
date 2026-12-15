@@ -599,12 +599,13 @@ temporary directory for `ShareLink`. All of this runs on the main actor, so a pl
 tens of thousands of cells holds the screen while its image is drawn. Show on Map reuses
 the stats lists' `localityGeometry`.
 
-While the look is being chosen, the share screen has a picker of `AtlasShareStyle`s and
-makes an image per look on demand: Dusk (above), Daybreak (the night map under fog, the day
-map in the clearings), Lights (the night map with the clearings lit amber) and Satellite
-(the hybrid satellite map). A look names the map under the fog, the map in the clearings
-(a second snapshot when they differ), the fog colour, and optional rim and ember glows.
-Card thumbnails always use Dusk.
+While the look is being chosen, the share screen has a picker of four satellite
+`AtlasShareStyle`s and makes an image per look on demand: Labels (the hybrid map under fog),
+Night (the night map under fog, satellite in the clearings), Vivid (near-black fog, richer
+colour in the clearings) and Color (black and white under the fog, colour where explored).
+A look names the map under the fog, the map in the clearings (a second snapshot when they
+differ), each one's colour strength (`adjusted`, Core Image), the fog colour and an optional
+rim glow. The first look, Dusk, is no longer offered there; card thumbnails still use it.
 
 ## Implementation details
 
