@@ -303,6 +303,12 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         return true
     }
 
+    /// Settings shows the switch only in admin mode, so without it the default (on) applies.
+    /// Call before creating the service.
+    static func restorePauseWhenStillDefault(in defaults: UserDefaults) {
+        defaults.removeObject(forKey: pauseWhenStillKey)
+    }
+
     /// Normal Fog's switch. The live source needs Always permission; until it is granted,
     /// the choice is kept and legacy tracking continues.
     func setPauseWhenStill(_ enabled: Bool) {

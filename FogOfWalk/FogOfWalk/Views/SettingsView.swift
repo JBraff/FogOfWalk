@@ -24,6 +24,17 @@ struct SettingsView: View {
     @State private var study = LocationStudyDiagnostics.shared
     @State private var studyMessage: String?
     @State private var isQueryingMotion = false
+    @State private var adminUnlock = AdminUnlock()
+
+    /// Flights is for the owner. The Study app is the owner's only, so it always shows it and
+    /// has no admin mode.
+    static func showsAdminSettings(adminMode: Bool, isStudyApp: Bool) -> Bool {
+        adminMode || isStudyApp
+    }
+
+    private var showsAdminSettings: Bool {
+        Self.showsAdminSettings(adminMode: gridSettings.adminMode, isStudyApp: locationService.isStudyApp)
+    }
 
     var body: some View {
         NavigationStack {
@@ -45,7 +56,7 @@ struct SettingsView: View {
                     Text("Trail draws a line through the squares in the highlight, and Spotlight leaves them fully clear. On the map, tap the count to switch between discovered and visited squares, and use the range menu to pick Today, 7 days or 30 days. Show Landmarks puts the famous places you have found on the map. Boost Visited Areas draws visited squares larger when you zoom far out, so they stand out across a whole continent.")
                 }
 
-                if !locationService.isStudyApp {
+                if !locationService.isStudyApp && gridSettings.adminMode {
                     Section {
                         Toggle("Pause When Still", isOn: Binding(
                             get: { locationService.pauseWhenStill },
@@ -95,33 +106,35 @@ struct SettingsView: View {
                     }
                 }
 
-                Section {
-                    LabeledContent("Flight Mode", value: flightMode.isInFlight ? "On" : "Off")
-                        .accessibilityIdentifier("flightModeStatus")
-                    if let since = flightMode.since {
-                        Text("Not recording since \(since.formatted(date: .abbreviated, time: .shortened)).")
-                            .foregroundStyle(.secondary)
+                if showsAdminSettings {
+                    Section {
+                        LabeledContent("Flight Mode", value: flightMode.isInFlight ? "On" : "Off")
+                            .accessibilityIdentifier("flightModeStatus")
+                        if let since = flightMode.since {
+                            Text("Not recording since \(since.formatted(date: .abbreviated, time: .shortened)).")
+                                .foregroundStyle(.secondary)
+                        }
+                        Button("Clear Flight Data…") { scanForFlights() }
+                            .accessibilityIdentifier("clearFlightData")
+                        if let flightMessage {
+                            Text(flightMessage).foregroundStyle(.secondary)
+                        }
+                        if !flightErrorMessage.isEmpty {
+                            Text(flightErrorMessage).foregroundStyle(.red)
+                        }
+                    } header: {
+                        Text("Flights")
+                    } footer: {
+                        Text("Flight Mode turns on by itself when you move at airplane speed, and no squares or landmarks are recorded until you slow down after landing. Clear Flight Data looks for flights recorded earlier and shows them before removing anything.")
                     }
-                    Button("Clear Flight Data…") { scanForFlights() }
-                        .accessibilityIdentifier("clearFlightData")
-                    if let flightMessage {
-                        Text(flightMessage).foregroundStyle(.secondary)
-                    }
-                    if !flightErrorMessage.isEmpty {
-                        Text(flightErrorMessage).foregroundStyle(.red)
-                    }
-                } header: {
-                    Text("Flights")
-                } footer: {
-                    Text("Flight Mode turns on by itself when you move at airplane speed, and no squares or landmarks are recorded until you slow down after landing. Clear Flight Data looks for flights recorded earlier and shows them before removing anything.")
-                }
 
-                if let flightScan {
-                    FlightCleanupControls(
-                        scan: flightScan, exportURL: exportURL,
-                        onExport: exportBackup,
-                        onRemove: removeFlights,
-                        onCancel: { self.flightScan = nil })
+                    if let flightScan {
+                        FlightCleanupControls(
+                            scan: flightScan, exportURL: exportURL,
+                            onExport: exportBackup,
+                            onRemove: removeFlights,
+                            onCancel: { self.flightScan = nil })
+                    }
                 }
 
                 Section {
@@ -223,6 +236,22 @@ struct SettingsView: View {
                         Text("Choose a source before recording and leave Tracking off unchecked for a walk. Selection persists after relaunch. Automatic pause/resume requires Always permission. Stop Diagnostic Capture stops logging only. Select Legacy to restore the original tracker and map dot. Logs contain precise locations and stay on this phone until exported; old files are removed after seven days.")
                     }
                 }
+
+                Section {
+                    LabeledContent("Version", value: Self.versionText)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            if !showsAdminSettings, adminUnlock.tap() { gridSettings.adminMode = true }
+                        }
+                        .accessibilityIdentifier("appVersion")
+                    if gridSettings.adminMode && !locationService.isStudyApp {
+                        Toggle("Admin Mode", isOn: Binding(
+                            get: { gridSettings.adminMode },
+                            set: { if !$0 { turnOffAdminMode() } }
+                        ))
+                        .accessibilityIdentifier("adminMode")
+                    }
+                }
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
@@ -247,6 +276,22 @@ struct SettingsView: View {
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter
     }()
+
+    private static var versionText: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "\(version) (\(build))"
+    }
+
+    /// Hidden settings return to their defaults, so other users get the standard behavior.
+    private func turnOffAdminMode() {
+        gridSettings.adminMode = false
+        flightScan = nil
+        flightMessage = nil
+        flightErrorMessage = ""
+        locationService.setPauseWhenStill(true)
+    }
 
     private func exportBackup() {
         do {

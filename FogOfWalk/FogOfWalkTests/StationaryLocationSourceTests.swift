@@ -377,6 +377,16 @@ final class StationaryLocationSourceTests: XCTestCase {
         }
     }
 
+    func testRestoringTheDefaultTurnsPauseWhenStillBackOn() async {
+        await MainActor.run {
+            let defaults = UserDefaults(suiteName: "fog-pause-restore-\(UUID().uuidString)")!
+            defaults.set(false, forKey: LocationService.pauseWhenStillKey)
+            LocationService.restorePauseWhenStillDefault(in: defaults)
+            let service = LocationService(manager: MockLocationManager(), isStudyApp: false, defaults: defaults)
+            XCTAssertTrue(service.pauseWhenStill)
+        }
+    }
+
     func testPauseWhenStillSwitchChangesSourceBothWaysAndPersists() async {
         await MainActor.run {
             let h = LiveTestHarness(isStudyApp: false)

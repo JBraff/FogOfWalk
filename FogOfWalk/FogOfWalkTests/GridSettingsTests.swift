@@ -35,6 +35,54 @@ final class GridSettingsTests: XCTestCase {
         }
     }
 
+    func testAdminModeIsOffByDefaultAndPersists() async {
+        await MainActor.run {
+            let defaults = makeDefaults()
+            let settings = GridSettings(defaults: defaults)
+            XCTAssertFalse(settings.adminMode)
+            settings.adminMode = true
+            XCTAssertTrue(GridSettings(defaults: defaults).adminMode)
+            settings.adminMode = false
+            XCTAssertFalse(GridSettings(defaults: defaults).adminMode)
+        }
+    }
+
+    func testSevenQuickTapsUnlockAdminMode() async {
+        await MainActor.run {
+            var unlock = AdminUnlock()
+            let start = Date()
+            for i in 0..<6 {
+                XCTAssertFalse(unlock.tap(at: start.addingTimeInterval(Double(i))))
+            }
+            XCTAssertTrue(unlock.tap(at: start.addingTimeInterval(6)))
+            XCTAssertFalse(unlock.tap(at: start.addingTimeInterval(7)), "The count starts over after unlocking")
+        }
+    }
+
+    func testFlightsShowOnlyInAdminModeOrTheStudyApp() async {
+        await MainActor.run {
+            XCTAssertFalse(SettingsView.showsAdminSettings(adminMode: false, isStudyApp: false))
+            XCTAssertTrue(SettingsView.showsAdminSettings(adminMode: true, isStudyApp: false))
+            XCTAssertTrue(SettingsView.showsAdminSettings(adminMode: false, isStudyApp: true))
+        }
+    }
+
+    func testSlowTapStartsTheCountAgain() async {
+        await MainActor.run {
+            var unlock = AdminUnlock()
+            let start = Date()
+            for i in 0..<6 {
+                XCTAssertFalse(unlock.tap(at: start.addingTimeInterval(Double(i))))
+            }
+            let late = start.addingTimeInterval(5 + AdminUnlock.maxGap + 1)
+            XCTAssertFalse(unlock.tap(at: late), "A slow seventh tap does not unlock")
+            for i in 1..<6 {
+                XCTAssertFalse(unlock.tap(at: late.addingTimeInterval(Double(i))))
+            }
+            XCTAssertTrue(unlock.tap(at: late.addingTimeInterval(6)))
+        }
+    }
+
     func testTapFlipsBetweenDiscoveredAndVisited() async {
         await MainActor.run {
             XCTAssertEqual(TodayHighlight.off.flipped, .newToday)

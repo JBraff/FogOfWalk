@@ -28,7 +28,8 @@ FogOfWalk/
       Landmark+CoreData.swift        # identifier (Wikidata QID), name, category, lat/lon, radius, dates
       WikidataLandmark.swift         # Value type read from landmarks.sqlite
       CellSnapshot.swift             # Immutable row-bucketed cell sets, read by the renderer off-main
-      GridSettings.swift             # todayHighlight (off/discovered/visited), highlightRange (today/7/30 days), showLandmarks, fogStyle, showLocationMarker, boostVisitedAreas (UserDefaults-backed)
+      GridSettings.swift             # todayHighlight (off/discovered/visited), highlightRange (today/7/30 days), showLandmarks, fogStyle, showLocationMarker, boostVisitedAreas, adminMode (UserDefaults-backed)
+      AdminUnlock.swift              # Counts the seven quick taps on Settings' Version row that turn on admin mode
       LocalityGeocoder.swift         # Reverse-geocodes cells → locality/state/country (CLGeocoder)
       DiscoveryStatsModel.swift      # Stats sheet model: counts, streaks, locality/state/country lists
       USState.swift                  # 50-state normalization for the States list
@@ -56,7 +57,7 @@ FogOfWalk/
       LandmarkDetailView.swift       # Sheet for a tapped discovered pin
       StatsView.swift                # Bottom HUD: "N discovered/visited" (tap flips) with a range menu (Today, 7 days, 30 days, Highlight Off), Paused, buttons
       DiscoveryStatsView.swift       # Stats sheet (Swift Charts)
-      SettingsView.swift             # Fog style picker, Show Landmarks and Boost Visited Areas switches; Pause When Still switch (normal Fog only); Flight Mode status and Clear Flight Data; backup export/import; Study-only "Location Study" section
+      SettingsView.swift             # Fog style picker, Show Landmarks and Boost Visited Areas switches; Pause When Still switch (normal Fog, admin mode only); Flight Mode status and Clear Flight Data (admin mode or Study); backup export/import; Study-only "Location Study" section; Version row and Admin Mode switch
       LocationPermissionBanner.swift # Banner for denied location or While Using → Always upgrade
   FogOfWalkTests/                    # XCTest unit tests: roughly one <Type>Tests.swift per production type, plus
                                      # FogOfWalkTests.swift (GridMath) and StudyTrackingControlTests.swift (Study OFF)
@@ -84,10 +85,21 @@ compile-time flag, so Study code is compiled into the normal binary too.
 | Bundle ID | `com.jeremybraff.fogofwalk` (checked-in) | `com.jeremybraff.fogofwalk.study` (build override) |
 | Display / product name | `Fog-Of-Walk` / `Fog-Of-Walk` | `Fog Walk Study` / `Fog-Walk-Study` |
 | Tracking source | Legacy `CLLocationManager`, or `liveUpdates` while Settings → Pause When Still is on (on by default) | Persisted choice: Legacy, or `liveUpdates` ("Automatic pause/resume") |
-| Extra UI | Settings → Battery: Pause When Still | Settings → Location Study: source picker, tracking-OFF control, diagnostic capture/export, motion query |
+| Extra UI | Settings → Battery: Pause When Still (admin mode only) | Settings → Location Study: source picker, tracking-OFF control, diagnostic capture/export, motion query |
 
 The rules for Study behavior are in `AGENTS.md`; the Study build-setting
 overrides are in [`SETUP.md`](../SETUP.md) section 3.
+
+### Admin mode
+
+Other people use Normal Fog, so Settings hides the owner's experimental and cleanup
+controls, Battery and Flights, unless `GridSettings.adminMode` is on. Seven taps on the
+Version row at the bottom of Settings, each within two seconds of the last
+(`AdminUnlock`), turn it on, and an Admin Mode switch then appears there to turn it off. It
+is stored only on that phone and is not access control. Without admin mode, hidden settings
+keep their defaults: each launch removes the saved Pause When Still choice before
+`LocationService` reads it, and turning admin mode off switches it back on. The Study app
+always shows Flights.
 
 Study diagnostic files retain their seven-day limit, including an active capture
 left idle across launches. If the saved capture file has expired or was removed,
@@ -145,7 +157,7 @@ Seven `@MainActor @Observable` objects are created in `AppServices.init` during
 | Type | Role |
 |------|------|
 | `ExplorationStore` | Source of truth for visited cells, today/total counts, highlight cache; wraps Core Data |
-| `GridSettings` | `todayHighlight` (cells discovered, cells visited, or off) with `highlightRange` (Today, 7 days or 30 days, counting today, as on the Stats screen), `showLandmarks` (pin display) and `fogStyle` (Original, Trail or Spotlight; Original is the default), `showLocationMarker` (blue dot display; on by default), `boostVisitedAreas` (larger minimum cell size when zoomed out; on by default) |
+| `GridSettings` | `todayHighlight` (cells discovered, cells visited, or off) with `highlightRange` (Today, 7 days or 30 days, counting today, as on the Stats screen), `showLandmarks` (pin display) and `fogStyle` (Original, Trail or Spotlight; Original is the default), `showLocationMarker` (blue dot display; on by default), `boostVisitedAreas` (larger minimum cell size when zoomed out; on by default), `adminMode` (shows Battery and Flights in Settings; off by default) |
 | `LocationService` | Permission, tracking, Pause When Still, Study source/OFF control; exposes `onLocationUpdate` |
 | `LocalityGeocoder` | Background reverse-geocoding queue for new and untagged cells |
 | `LandmarkStore` | Landmark rows and discovery state; owns the Wikidata migration |
@@ -222,7 +234,8 @@ the current pause in the status line and `pausedDuration` (the past hour and the
 clipped to its window) below it, refreshed each minute. Study keeps none of this.
 
 The setting lives on `LocationService`, not `GridSettings`, because the source must be chosen
-at launch before any view exists.
+at launch before any view exists. Settings shows the switch only in admin mode; without it,
+`AppServices` calls `restorePauseWhenStillDefault` first, so it stays on.
 
 The HUD's **Paused** label appears when the live source reports stationary, in either
 identity, or when Study consumers are stopped. Legacy never pauses.
