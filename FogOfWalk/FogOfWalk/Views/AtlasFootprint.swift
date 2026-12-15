@@ -61,6 +61,7 @@ enum AtlasPalette {
 // MARK: - AtlasFootprint
 
 /// A place card's thumbnail: every cell of the place in its true relative position, on fog.
+/// Once the map behind it has loaded, the fog is the share image's Dusk fog over that map.
 enum AtlasFootprint {
     static let size = CGSize(width: 160, height: 120)
 
@@ -72,36 +73,119 @@ enum AtlasFootprint {
     /// The minimum once cells are far smaller than a point, as in a state or country, so a
     /// far-off city stays a readable blob rather than a speck.
     static let regionalMinimumCellSide: CGFloat = 6
+    /// How strongly the period's cells are tinted over the map.
+    static let mapTintAlpha: CGFloat = 0.8
 
-    static func image(cells: [(id: CellID, kind: AtlasCellKind)], isDark: Bool,
+    /// Where a place's cells fall in a thumbnail.
+    struct Layout {
+        /// Cell centres in the thumbnail's points, in the order of the cells.
+        let centres: [CGPoint]
+        /// Drawn cell side in points.
+        let side: CGFloat
+        /// The ground the thumbnail covers.
+        let mapRect: MKMapRect
+    }
+
+    static func layout(of cells: [CellID], size: CGSize = size) -> Layout? {
+        guard let first = cells.first else { return nil }
+        let points = AtlasGeometry.mapPoints(for: cells)
+        let box = AtlasGeometry.boundingMapRect(of: points)
+        let cell = FogOverlayRenderer.cellMapSize(at: GridMath.center(for: first))
+        let inset = size.width * 0.1
+        let fit = min((size.width - 2 * inset) / max(box.width + cell, cell * minimumCellsAcross),
+                      (size.height - 2 * inset) / max(box.height + cell, cell * minimumCellsAcross))
+        let side = max(cell * fit, cell * fit < 0.5 ? regionalMinimumCellSide : minimumCellSide)
+        let centres = points.map {
+            CGPoint(x: size.width / 2 + ($0.x - box.midX) * fit, y: size.height / 2 + ($0.y - box.midY) * fit)
+        }
+        let mapRect = MKMapRect(x: box.midX - size.width / 2 / fit, y: box.midY - size.height / 2 / fit,
+                                width: size.width / fit, height: size.height / fit)
+        return Layout(centres: centres, side: side, mapRect: mapRect)
+    }
+
+    /// - Parameter map: a picture of `layout(of:).mapRect`. With one, cells explored before
+    ///   the period are clearings in dark fog and the period's cells are tinted; without,
+    ///   every cell is a flat square on plain fog.
+    static func image(cells: [(id: CellID, kind: AtlasCellKind)], isDark: Bool, map: UIImage? = nil,
                       size: CGSize = size, scale: CGFloat = 2) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
         format.opaque = true
         return UIGraphicsImageRenderer(size: size, format: format).image { renderer in
             let context = renderer.cgContext
-            context.setFillColor(AtlasPalette.fog(isDark: isDark).cgColor)
-            context.fill(CGRect(origin: .zero, size: size))
-            guard let first = cells.first else { return }
+            let bounds = CGRect(origin: .zero, size: size)
+            let layout = Self.layout(of: cells.map(\.id), size: size)
+            func fill(_ kind: AtlasCellKind) {
+                guard let layout else { return }
+                for (index, entry) in cells.enumerated() where entry.kind == kind {
+                    let centre = layout.centres[index]
+                    context.fill(CGRect(x: centre.x - layout.side / 2, y: centre.y - layout.side / 2,
+                                        width: layout.side, height: layout.side))
+                }
+            }
 
-            let points = AtlasGeometry.mapPoints(for: cells.map(\.id))
-            let box = AtlasGeometry.boundingMapRect(of: points)
-            let cell = FogOverlayRenderer.cellMapSize(at: GridMath.center(for: first.id))
-            let inset = size.width * 0.1
-            let fit = min((size.width - 2 * inset) / max(box.width + cell, cell * minimumCellsAcross),
-                          (size.height - 2 * inset) / max(box.height + cell, cell * minimumCellsAcross))
-            let side = max(cell * fit, cell * fit < 0.5 ? regionalMinimumCellSide : minimumCellSide)
+            if let map {
+                map.draw(in: bounds)
+                // The clearings erase the fog only, not the map under it.
+                context.beginTransparencyLayer(auxiliaryInfo: nil)
+                context.setFillColor(AtlasShareCard.fogColor.cgColor)
+                context.fill(bounds)
+                context.setBlendMode(.clear)
+                [AtlasCellKind.before, .visitedAgain, .new].forEach(fill)
+                context.setBlendMode(.normal)
+                context.endTransparencyLayer()
+            } else {
+                context.setFillColor(AtlasPalette.fog(isDark: isDark).cgColor)
+                context.fill(bounds)
+            }
 
             // Later kinds are drawn over earlier ones, so the period's cells stay visible
             // where cells overlap at small scales.
-            for kind in [AtlasCellKind.before, .visitedAgain, .new] {
-                context.setFillColor(AtlasPalette.color(for: kind, isDark: isDark).cgColor)
-                for (index, entry) in cells.enumerated() where entry.kind == kind {
-                    let x = size.width / 2 + (points[index].x - box.midX) * fit
-                    let y = size.height / 2 + (points[index].y - box.midY) * fit
-                    context.fill(CGRect(x: x - side / 2, y: y - side / 2, width: side, height: side))
-                }
+            for kind in [AtlasCellKind.before, .visitedAgain, .new] where map == nil || kind != .before {
+                // Over the dark fog the dark appearance's colours read best.
+                let color = map == nil ? AtlasPalette.color(for: kind, isDark: isDark)
+                                       : AtlasPalette.color(for: kind, isDark: true).withAlphaComponent(mapTintAlpha)
+                context.setFillColor(color.cgColor)
+                fill(kind)
             }
         }
+    }
+
+    // MARK: Map
+
+    private static let maps = NSCache<NSString, UIImage>()
+
+    private static func mapKey(_ rect: MKMapRect, size: CGSize, scale: CGFloat) -> NSString {
+        "\(rect.minX),\(rect.minY),\(rect.width),\(rect.height),\(size.width),\(size.height),\(scale)" as NSString
+    }
+
+    /// The map picture already made for `rect`, if any.
+    static func cachedMap(of rect: MKMapRect, size: CGSize = size, scale: CGFloat = 2) -> UIImage? {
+        maps.object(forKey: mapKey(rect, size: size, scale: scale))
+    }
+
+    /// A picture of the light map over `rect`, kept for the next time the card is drawn.
+    /// Nil without the network, or when the rectangle runs off the top or bottom of the world.
+    static func map(of rect: MKMapRect, size: CGSize = size, scale: CGFloat = 2) async -> UIImage? {
+        let world = MKMapSize.world
+        guard rect.width > 0, rect.width <= world.width, rect.minY >= 0, rect.maxY <= world.height else { return nil }
+        if let cached = cachedMap(of: rect, size: size, scale: scale) { return cached }
+
+        let options = MKMapSnapshotter.Options()
+        options.mapRect = rect
+        // Photographed at twice the thumbnail's size and drawn at half, so place names are
+        // in proportion to the small picture.
+        options.size = CGSize(width: size.width * 2, height: size.height * 2)
+        // Always the light map, as on the share image: the dark fog is the contrast.
+        options.traitCollection = UITraitCollection { traits in
+            traits.userInterfaceStyle = .light
+            traits.displayScale = scale
+        }
+        let configuration = MKStandardMapConfiguration()
+        configuration.pointOfInterestFilter = .excludingAll
+        options.preferredConfiguration = configuration
+        guard let image = try? await MKMapSnapshotter(options: options).start().image else { return nil }
+        maps.setObject(image, forKey: mapKey(rect, size: size, scale: scale))
+        return image
     }
 }

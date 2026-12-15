@@ -236,10 +236,18 @@ private struct PlaceCard: View {
         .padding(.bottom, 12)
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
         // Drawn when the card scrolls into view, and again when the period or appearance changes.
+        // The map behind it is fetched once per place and kept.
         .task(id: FootprintKey(place: row.id, areas: row.place.areaCount, counts: row.counts,
                                cutoff: model.cutoff, isDark: colorScheme == .dark)) {
-            footprint = AtlasFootprint.image(cells: model.atlas.footprint(of: row.place, since: model.cutoff),
-                                             isDark: colorScheme == .dark)
+            let cells = model.atlas.footprint(of: row.place, since: model.cutoff)
+            let isDark = colorScheme == .dark
+            let mapRect = AtlasFootprint.layout(of: cells.map(\.id))?.mapRect
+            // The plain footprint shows until the map arrives, and stays if it cannot.
+            let cached = mapRect.flatMap { AtlasFootprint.cachedMap(of: $0) }
+            footprint = AtlasFootprint.image(cells: cells, isDark: isDark, map: cached)
+            guard cached == nil, let mapRect, let map = await AtlasFootprint.map(of: mapRect),
+                  !Task.isCancelled else { return }
+            footprint = AtlasFootprint.image(cells: cells, isDark: isDark, map: map)
         }
     }
 

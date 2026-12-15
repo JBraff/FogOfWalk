@@ -140,6 +140,43 @@ final class AtlasShareCardTests: XCTestCase {
         XCTAssertEqual(Int(corner.r), 169, accuracy: 3, "The rest is fog")
     }
 
+    func testFootprintOverAMapClearsTheFogOverExploredCells() throws {
+        let white = UIGraphicsImageRenderer(size: AtlasFootprint.size).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: AtlasFootprint.size))
+        }
+        let before = AtlasFootprint.image(cells: [(id: CellID(x: 0, y: 0), kind: .before)], isDark: false,
+                                          map: white, scale: 1)
+        var pixels = try XCTUnwrap(before.cgImage)
+        let centre = CGPoint(x: pixels.width / 2, y: pixels.height / 2)
+        XCTAssertGreaterThan(pixelColor(at: centre, in: pixels).r, 245, "The map shows through an explored cell")
+        let corner = pixelColor(at: CGPoint(x: 2, y: 2), in: pixels)
+        XCTAssertLessThan(corner.r, 120, "Unvisited ground stays under dark fog")
+        XCTAssertGreaterThan(corner.b, corner.r, "Dusk fog is blue-grey")
+
+        let new = AtlasFootprint.image(cells: [(id: CellID(x: 0, y: 0), kind: .new)], isDark: false,
+                                       map: white, scale: 1)
+        pixels = try XCTUnwrap(new.cgImage)
+        let tinted = pixelColor(at: centre, in: pixels)
+        XCTAssertGreaterThan(tinted.r, 200)
+        XCTAssertLessThan(tinted.b, 100, "A newly discovered cell is tinted gold over the map")
+    }
+
+    func testFootprintLayoutCentresThePlaceInItsMapRect() throws {
+        let cells = [CellID(x: 0, y: 0), CellID(x: 40, y: 10)]
+        let layout = try XCTUnwrap(AtlasFootprint.layout(of: cells))
+        let size = AtlasFootprint.size
+        XCTAssertEqual(layout.mapRect.width / layout.mapRect.height, Double(size.width / size.height), accuracy: 0.0001)
+        for (cell, centre) in zip(cells, layout.centres) {
+            let point = MKMapPoint(GridMath.center(for: cell))
+            XCTAssertEqual((point.x - layout.mapRect.minX) / layout.mapRect.width, Double(centre.x / size.width),
+                           accuracy: 0.0001, "A cell is drawn where the map picture shows it")
+            XCTAssertEqual((point.y - layout.mapRect.minY) / layout.mapRect.height, Double(centre.y / size.height),
+                           accuracy: 0.0001)
+        }
+        XCTAssertNil(AtlasFootprint.layout(of: []))
+    }
+
     func testImageFileIsNamedAfterThePlace() throws {
         let image = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 5)).image { _ in }
         let url = try XCTUnwrap(AtlasShareCard.write(image, named: "Winston/Salem"))

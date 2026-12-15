@@ -59,7 +59,7 @@ FogOfWalk/
       StatsView.swift                # Bottom HUD: "N discovered/visited" (tap flips) with a range menu (Today, 7 days, 30 days, Highlight Off), Paused, buttons
       DiscoveryStatsView.swift       # Stats sheet (Swift Charts); Your Atlas link in admin mode
       AtlasView.swift                # Atlas prototype screen: period picker, summary cards, footprint cards per place
-      AtlasFootprint.swift           # Place-card thumbnails (pure CG), atlas colours, place geometry
+      AtlasFootprint.swift           # Place-card thumbnails (CG, over a cached map snapshot), atlas colours, place geometry
       AtlasShareCard.swift           # Share image: map snapshot under Dusk fog with a caption (pure CG over MKMapSnapshotter)
       AtlasShareView.swift           # Share image preview with Share and Show on Map
       SettingsView.swift             # Fog style picker, Show Landmarks and Boost Visited Areas switches; Pause When Still switch (normal Fog, admin mode only); Flight Mode status and Clear Flight Data (admin mode or Study); backup export/import; Study-only "Location Study" section; Version row and Admin Mode switch
@@ -580,6 +580,11 @@ cos(latitude) per cell, because the grid is uniform in degrees).
 the places by it), Cities, States and Countries tabs, and a grid of place cards.
 `AtlasFootprint` draws each card's thumbnail from the place's cells in their true relative
 positions: white for explored before the period, blue for visited again, gold for new.
+That plain thumbnail shows first. `AtlasFootprint.map(of:)` then photographs the light map
+over the same ground (`layout(of:).mapRect`) with `MKMapSnapshotter` as the card scrolls into
+view, keeps it in memory for the life of the app, and the card is redrawn with the map under
+the share image's Dusk fog: clearings where explored before, blue and gold tints for the
+period. Offline, the plain thumbnail stays.
 
 Tapping a card opens `AtlasShareView`. `AtlasShareCard.image(for:cells:)` photographs the
 light map with `MKMapSnapshotter` (it needs the network) and `render` draws over it: dark
