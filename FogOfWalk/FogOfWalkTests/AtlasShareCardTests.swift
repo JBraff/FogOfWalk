@@ -123,6 +123,47 @@ final class AtlasShareCardTests: XCTestCase {
         XCTAssertGreaterThan(fogged.b, fogged.r, "Dusk fog is blue-grey")
     }
 
+    func testALookCanShowADifferentMapInTheClearings() throws {
+        func map(_ color: UIColor) -> UIImage {
+            UIGraphicsImageRenderer(size: AtlasShareCard.size).image { context in
+                color.setFill()
+                context.fill(CGRect(origin: .zero, size: AtlasShareCard.size))
+            }
+        }
+        let caption = AtlasShareCaption(kicker: "CITY", title: "Springfield", stats: "1 area", detail: "")
+        let visited = CGPoint(x: 200, y: 200)
+        let image = AtlasShareCard.render(map: map(.black), clearedMap: map(.red), cellPoints: [visited],
+                                          cellSize: 4, caption: caption, style: .satelliteNight)
+        let pixels = try XCTUnwrap(image.cgImage)
+        let scale = AtlasShareCard.scale
+        let clear = pixelColor(at: CGPoint(x: visited.x * scale, y: visited.y * scale), in: pixels)
+        XCTAssertGreaterThan(clear.r, 245, "The clearing shows the second map")
+        XCTAssertLessThan(clear.g, 10)
+        let fogged = pixelColor(at: CGPoint(x: 400 * scale, y: 300 * scale), in: pixels)
+        XCTAssertLessThan(fogged.r, 60, "Away from the clearing the first map stays under fog")
+    }
+
+    func testDrainingTheColourLeavesGrey() throws {
+        let red = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4)).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+        }
+        let grey = try XCTUnwrap(AtlasShareCard.adjusted(red, saturation: 0).cgImage)
+        let pixel = pixelColor(at: CGPoint(x: 1, y: 1), in: grey)
+        XCTAssertEqual(Int(pixel.r), Int(pixel.g), accuracy: 3)
+        XCTAssertEqual(Int(pixel.g), Int(pixel.b), accuracy: 3)
+        XCTAssertTrue(AtlasShareCard.adjusted(red, saturation: 1) === red, "Nothing to do at full strength")
+    }
+
+    func testEachLookWritesItsOwnFile() throws {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 5)).image { _ in }
+        let urls = try AtlasShareStyle.allCases.map {
+            try XCTUnwrap(AtlasShareCard.write(image, named: "Springfield", style: $0))
+        }
+        XCTAssertEqual(Set(urls).count, AtlasShareStyle.allCases.count)
+        XCTAssertEqual(Set(urls.map(\.lastPathComponent)), ["Springfield - Fog of Walk.jpg"])
+    }
+
     func testRegionalImagesGetLargerClearings() {
         XCTAssertGreaterThan(AtlasShareCard.clearingRadius(cellSize: 0.1),
                              AtlasShareCard.clearingRadius(cellSize: 1))
