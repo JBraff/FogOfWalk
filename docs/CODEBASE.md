@@ -569,12 +569,13 @@ two Portlands are two cards (cells still waiting for a state and country join th
 city of that name); the geocoder's "Unknown" locality is not a city; and a state label
 counts only where `USState.couldContain` says a US state could be, since other countries
 reuse the abbreviations. The atlas is all time only. Each place has its **areas** (cells)
-and its **visits**: every cell's `daysVisited` added up, so an area counts once for each
-day it was walked. Areas are also given in square kilometres (`GridMath.squareKilometers(of:)`:
+and its **popularity** (`AtlasPopularity`): the average `daysVisited` across its 10
+most-walked cells, missing cells counting zero. A drive across a large city scores about 1;
+a small town walked again and again scores high; a spot under 10 cells is held down. Areas are also given in square kilometres (`GridMath.squareKilometers(of:)`:
 0.0025 km² × cos(latitude) per cell, because the grid is uniform in degrees).
 
 `AtlasView` shows Discovered and Popular summary cards (tapping one sorts the places by
-areas or by visits, the other count breaking ties), Cities, States and Countries tabs, and
+areas or by popularity, the other breaking ties), Cities, States and Countries tabs, and
 a grid of place cards. `AtlasFootprint` draws each card's thumbnail from the place's cells
 in their true relative positions, as white squares on plain fog. That plain thumbnail shows
 first. `AtlasFootprint.map(of:)` then photographs the light map over the same ground

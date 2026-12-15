@@ -39,12 +39,12 @@ struct AtlasView: View {
 
     private var summaryCards: some View {
         HStack(spacing: 10) {
-            SummaryCard(label: "DISCOVERED", count: model.total.areas,
+            SummaryCard(label: "DISCOVERED", value: model.total.areas.formatted(),
                         unit: "\(Self.areaNoun(model.total.areas)) · "
                             + AtlasFormat.squareKilometers(model.total.squareKilometers),
                         isSelected: model.sort == .discovered) { model.sort = .discovered }
-            SummaryCard(label: "POPULAR", count: model.total.visits,
-                        unit: model.total.visits == 1 ? "visit" : "visits",
+            SummaryCard(label: "POPULAR", value: AtlasFormat.days(model.total.popularity),
+                        unit: "days, your top \(AtlasPopularity.areas) areas",
                         isSelected: model.sort == .popular) { model.sort = .popular }
         }
     }
@@ -57,7 +57,8 @@ struct AtlasView: View {
     static func summaryCaption(sort: AtlasSort) -> String {
         switch sort {
         case .discovered: "All time · sorted by most discovered"
-        case .popular:    "All time · sorted by most popular: an area counts once for each day you walked it"
+        case .popular:    "All time · sorted by most popular: average days walked on a place's "
+                              + "\(AtlasPopularity.areas) most-walked areas"
         }
     }
 
@@ -114,7 +115,7 @@ struct AtlasView: View {
 
 private struct SummaryCard: View {
     let label: String
-    let count: Int
+    let value: String
     let unit: String
     let isSelected: Bool
     let action: () -> Void
@@ -125,7 +126,7 @@ private struct SummaryCard: View {
                 Text(label)
                     .font(.caption2.weight(.bold))
                     .kerning(1.2)
-                Text(count.formatted())
+                Text(value)
                     .font(.system(size: 32, weight: .heavy, design: .rounded))
                     .monospacedDigit()
                     .lineLimit(1)
@@ -210,8 +211,8 @@ private struct PlaceCard: View {
     private var counts: Text {
         let areas = Text(place.areaCount.formatted()).fontWeight(.semibold)
             .foregroundStyle(model.sort == .discovered ? Color(AtlasPalette.accent) : Color.secondary)
-        let visits = Text(place.visits.formatted()).fontWeight(.semibold)
+        let days = Text(AtlasFormat.days(place.popularity)).fontWeight(.semibold)
             .foregroundStyle(model.sort == .popular ? Color(AtlasPalette.accent) : Color.secondary)
-        return Text("\(areas) \(AtlasView.areaNoun(place.areaCount)) · \(visits) \(place.visits == 1 ? "visit" : "visits")")
+        return Text("\(areas) \(AtlasView.areaNoun(place.areaCount)) · \(days) days")
     }
 }
