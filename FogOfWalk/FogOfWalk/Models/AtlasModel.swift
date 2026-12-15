@@ -37,28 +37,25 @@ enum AtlasLevel: String, CaseIterable, Identifiable {
 enum AtlasSort {
     /// Most areas uncovered.
     case discovered
-    /// Highest `AtlasPopularity`: the place walked most often.
+    /// Most days walked there (`AtlasDays`).
     case popular
 }
 
-/// How often a place is walked: the average days walked across its most-walked areas,
-/// counting missing areas as zero. A drive across a large city scores about 1, because each
-/// area was walked on one day; a small town walked again and again scores high. A spot
-/// smaller than `areas` is held down, so one café visited often does not top the list.
-enum AtlasPopularity {
-    static let areas = 10
+/// How many different days a place was walked, estimated from what each cell records: a
+/// day counts when a cell was first or last walked on it, and a place has at least as many
+/// days as its most-walked cell. A day spent only on streets already walked, and neither
+/// their first nor their latest visit, is missed. A drive across a large city counts 1.
+struct AtlasDays {
+    private var days = Set<Date>()
+    private var mostWalkedCell = 0
 
-    static func score<S: Sequence>(days: S) -> Double where S.Element == Int {
-        var top: [Int] = []
-        for value in days {
-            if top.count < areas {
-                top.append(value)
-            } else if let low = top.indices.min(by: { top[$0] < top[$1] }), value > top[low] {
-                top[low] = value
-            }
-        }
-        return Double(top.reduce(0, +)) / Double(areas)
+    mutating func add(_ cell: AtlasCell) {
+        if let day = cell.firstDay { days.insert(day) }
+        if let day = cell.lastDay { days.insert(day) }
+        mostWalkedCell = max(mostWalkedCell, cell.daysVisited)
     }
+
+    var count: Int { max(days.count, mostWalkedCell) }
 }
 
 /// One visited cell with the fields the atlas reads. The labels are already resolved: a
@@ -68,16 +65,22 @@ struct AtlasCell {
     let firstVisited: Date?
     /// Distinct days the cell was walked, at least 1.
     let daysVisited: Int
+    /// Starts of the local days of the first and latest visits.
+    let firstDay: Date?
+    let lastDay: Date?
     let locality: String?
     let state: String?
     let country: String?
     let squareKilometers: Double
 
-    init(id: CellID, firstVisited: Date?, daysVisited: Int = 1,
-         locality: String?, state: String?, country: String?) {
+    /// A missing `lastVisited` means the cell was last walked when it was discovered.
+    init(id: CellID, firstVisited: Date?, lastVisited: Date? = nil, daysVisited: Int = 1,
+         locality: String?, state: String?, country: String?, calendar: Calendar = .current) {
         self.id = id
         self.firstVisited = firstVisited
         self.daysVisited = max(daysVisited, 1)
+        firstDay = firstVisited.map { calendar.startOfDay(for: $0) }
+        lastDay = lastVisited.map { calendar.startOfDay(for: $0) } ?? firstDay
         self.locality = locality
         self.state = state
         self.country = country
@@ -87,11 +90,6 @@ struct AtlasCell {
 
 /// Text the atlas screen and the share image both use.
 enum AtlasFormat {
-    /// A popularity score: one decimal below 10 days, whole numbers from there.
-    static func days(_ value: Double, locale: Locale = .current) -> String {
-        value.formatted(.number.precision(.fractionLength(value < 9.95 ? 1 : 0)).locale(locale))
-    }
-
     static func areas(_ count: Int, locale: Locale = .current) -> String {
         "\(count.formatted(.number.locale(locale))) \(count == 1 ? "area" : "areas")"
     }
@@ -110,8 +108,8 @@ enum AtlasFormat {
 struct AtlasTotal: Equatable {
     var areas = 0
     var squareKilometers = 0.0
-    /// `AtlasPopularity` over every cell: your most-walked areas anywhere.
-    var popularity = 0.0
+    /// Days walked anywhere (`AtlasDays`).
+    var days = 0
 }
 
 /// A city, state or country with its all-time facts.
@@ -124,8 +122,8 @@ struct AtlasPlace: Identifiable {
     let cellIndices: [Int]
     let firstVisit: Date?
     let squareKilometers: Double
-    /// See `AtlasPopularity`.
-    let popularity: Double
+    /// Days walked there (`AtlasDays`).
+    let days: Int
     /// Distinct US states and cities inside the place: states for a country only, cities
     /// for a state or country.
     let stateCount: Int
@@ -189,17 +187,17 @@ struct Atlas {
             var states = Set<String>(), cities = Set<City>()
             var firstVisit: Date?
             var area = 0.0
+            var days = AtlasDays()
             for index in indices {
                 let cell = cells[index]
                 if level == .countries, let state = cell.state { states.insert(state) }
                 if level != .cities, let city = City(cell) { cities.insert(city) }
                 if let first = cell.firstVisited, first < (firstVisit ?? .distantFuture) { firstVisit = first }
                 area += cell.squareKilometers
+                days.add(cell)
             }
             return AtlasPlace(level: level, name: name, key: key, cellIndices: indices, firstVisit: firstVisit,
-                              squareKilometers: area,
-                              popularity: AtlasPopularity.score(days: indices.lazy.map { cells[$0].daysVisited }),
-                              stateCount: states.count, cityCount: cities.count)
+                              squareKilometers: area, days: days.count, stateCount: states.count, cityCount: cities.count)
         }
         placesByLevel = [
             .cities: cities.map { place(.cities, name: $0.name, key: $0.key, indices: $1.sorted()) },
@@ -213,20 +211,22 @@ struct Atlas {
     }
 
     var total: AtlasTotal {
+        var days = AtlasDays()
         var total = cells.reduce(into: AtlasTotal()) { total, cell in
             total.areas += 1
             total.squareKilometers += cell.squareKilometers
+            days.add(cell)
         }
-        total.popularity = AtlasPopularity.score(days: cells.lazy.map(\.daysVisited))
+        total.days = days.count
         return total
     }
 
     /// The level's places, largest first by `sort`, then by the other count.
     func places(_ level: AtlasLevel, sortedBy sort: AtlasSort) -> [AtlasPlace] {
         places(level).sorted { a, b in
-            if sort == .popular, a.popularity != b.popularity { return a.popularity > b.popularity }
+            if sort == .popular, a.days != b.days { return a.days > b.days }
             if a.areaCount != b.areaCount { return a.areaCount > b.areaCount }
-            if a.popularity != b.popularity { return a.popularity > b.popularity }
+            if a.days != b.days { return a.days > b.days }
             // Ties sort by name so the cards keep their order between refreshes.
             let order = a.name.localizedStandardCompare(b.name)
             return order == .orderedSame ? a.key < b.key : order == .orderedAscending
@@ -272,7 +272,8 @@ final class AtlasModel {
             }
             // The geocoder writes "Unknown" where it found no name; the rule that drops an
             // unresolved country drops that too.
-            return AtlasCell(id: id, firstVisited: cell.firstVisited, daysVisited: Int(cell.daysVisited),
+            return AtlasCell(id: id, firstVisited: cell.firstVisited, lastVisited: cell.lastVisited,
+                             daysVisited: Int(cell.daysVisited),
                              locality: LocalityGeocoder.resolvedCountry(cell.locality), state: state,
                              country: LocalityGeocoder.resolvedCountry(cell.country))
         })
