@@ -40,21 +40,16 @@ enum AtlasPalette {
                : UIColor(red: 0.663, green: 0.682, blue: 0.725, alpha: 1)   // #A9AEB9
     }
 
-    static func color(for kind: AtlasCellKind, isDark: Bool) -> UIColor {
-        switch kind {
-        case .before:
-            isDark ? UIColor(red: 0.788, green: 0.800, blue: 0.827, alpha: 1) : .white   // #C9CCD3
-        case .visitedAgain:
-            isDark ? UIColor(red: 0.298, green: 0.553, blue: 1, alpha: 1)       // #4C8DFF
-                   : UIColor(red: 0.204, green: 0.471, blue: 0.965, alpha: 1)   // #3478F6
-        case .new:
-            isDark ? UIColor(red: 1, green: 0.839, blue: 0.039, alpha: 1)       // #FFD60A
-                   : UIColor(red: 0.851, green: 0.604, blue: 0, alpha: 1)       // #D99A00
-        }
+    /// An explored cell on plain fog.
+    static func cell(isDark: Bool) -> UIColor {
+        isDark ? UIColor(red: 0.788, green: 0.800, blue: 0.827, alpha: 1) : .white   // #C9CCD3
     }
 
-    static func dynamicColor(for kind: AtlasCellKind) -> UIColor {
-        UIColor { color(for: kind, isDark: $0.userInterfaceStyle == .dark) }
+    /// The atlas's highlight: the chosen tab and the sorting count.
+    static let accent = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 1, green: 0.839, blue: 0.039, alpha: 1)       // #FFD60A
+            : UIColor(red: 0.851, green: 0.604, blue: 0, alpha: 1)       // #D99A00
     }
 }
 
@@ -73,8 +68,6 @@ enum AtlasFootprint {
     /// The minimum once cells are far smaller than a point, as in a state or country, so a
     /// far-off city stays a readable blob rather than a speck.
     static let regionalMinimumCellSide: CGFloat = 6
-    /// How strongly the period's cells are tinted over the map.
-    static let mapTintAlpha: CGFloat = 0.8
 
     /// Where a place's cells fall in a thumbnail.
     struct Layout {
@@ -106,9 +99,8 @@ enum AtlasFootprint {
     }
 
     /// - Parameter map: a picture of `layout(of:).mapRect`. With one, every cell is a glowing
-    ///   clearing in the share image's fog and the period's cells are tinted; without, every
-    ///   cell is a flat square on plain fog.
-    static func image(cells: [(id: CellID, kind: AtlasCellKind)], isDark: Bool, map: UIImage? = nil,
+    ///   clearing in the share image's fog; without, every cell is a flat square on plain fog.
+    static func image(cells: [CellID], isDark: Bool, map: UIImage? = nil,
                       size: CGSize = size, scale: CGFloat = 2) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
@@ -116,19 +108,13 @@ enum AtlasFootprint {
         return UIGraphicsImageRenderer(size: size, format: format).image { renderer in
             let context = renderer.cgContext
             let bounds = CGRect(origin: .zero, size: size)
-            let layout = Self.layout(of: cells.map(\.id), size: size)
-            func fill(_ kind: AtlasCellKind) {
-                guard let layout else { return }
-                for (index, entry) in cells.enumerated() where entry.kind == kind {
-                    let centre = layout.centres[index]
-                    let rect = CGRect(x: centre.x - layout.side / 2, y: centre.y - layout.side / 2,
-                                      width: layout.side, height: layout.side)
-                    // Round over the map, so the glow of the clearing shows around the tint.
-                    if map == nil { context.fill(rect) } else { context.fillEllipse(in: rect) }
-                }
+            guard let layout = Self.layout(of: cells, size: size) else {
+                context.setFillColor(AtlasPalette.fog(isDark: isDark).cgColor)
+                context.fill(bounds)
+                return
             }
 
-            if let map, let layout {
+            if let map {
                 map.draw(in: bounds)
                 // The share image's fog and glowing clearings, drawn in its units so a
                 // thumbnail is lit the same way.
@@ -144,16 +130,11 @@ enum AtlasFootprint {
             } else {
                 context.setFillColor(AtlasPalette.fog(isDark: isDark).cgColor)
                 context.fill(bounds)
-            }
-
-            // Later kinds are drawn over earlier ones, so the period's cells stay visible
-            // where cells overlap at small scales.
-            for kind in [AtlasCellKind.before, .visitedAgain, .new] where map == nil || kind != .before {
-                // Over the dark fog the dark appearance's colours read best.
-                let color = map == nil ? AtlasPalette.color(for: kind, isDark: isDark)
-                                       : AtlasPalette.color(for: kind, isDark: true).withAlphaComponent(mapTintAlpha)
-                context.setFillColor(color.cgColor)
-                fill(kind)
+                context.setFillColor(AtlasPalette.cell(isDark: isDark).cgColor)
+                for centre in layout.centres {
+                    context.fill(CGRect(x: centre.x - layout.side / 2, y: centre.y - layout.side / 2,
+                                        width: layout.side, height: layout.side))
+                }
             }
         }
     }

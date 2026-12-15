@@ -15,21 +15,12 @@ struct AtlasView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Picker("Period", selection: Bindable(model).range) {
-                    ForEach(AtlasRange.allCases) { range in
-                        Text(range.title).tag(range)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("atlasRange")
-
                 summaryCards
-                Text(Self.summaryCaption(range: model.range, total: model.total, sort: model.effectiveSort))
+                Text(Self.summaryCaption(sort: model.sort))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
 
                 levelTabs
-                if model.range != .allTime { legend }
                 placeCards
             }
             .padding(.horizontal, 16)
@@ -48,19 +39,13 @@ struct AtlasView: View {
 
     private var summaryCards: some View {
         HStack(spacing: 10) {
-            if model.range == .allTime {
-                SummaryCard(label: "EXPLORED", count: model.total.visited,
-                            unit: "\(Self.areaNoun(model.total.visited)) · "
-                                + AtlasFormat.squareKilometers(model.total.visitedSquareKilometers),
-                            isSelected: false, action: nil)
-            } else {
-                SummaryCard(label: "DISCOVERED", count: model.total.discovered,
-                            unit: "new \(Self.areaNoun(model.total.discovered))",
-                            isSelected: model.sort == .discovered) { model.sort = .discovered }
-                SummaryCard(label: "VISITED", count: model.total.visited,
-                            unit: "\(Self.areaNoun(model.total.visited)) visited",
-                            isSelected: model.sort == .visited) { model.sort = .visited }
-            }
+            SummaryCard(label: "DISCOVERED", count: model.total.areas,
+                        unit: "\(Self.areaNoun(model.total.areas)) · "
+                            + AtlasFormat.squareKilometers(model.total.squareKilometers),
+                        isSelected: model.sort == .discovered) { model.sort = .discovered }
+            SummaryCard(label: "POPULAR", count: model.total.visits,
+                        unit: model.total.visits == 1 ? "visit" : "visits",
+                        isSelected: model.sort == .popular) { model.sort = .popular }
         }
     }
 
@@ -69,11 +54,11 @@ struct AtlasView: View {
     }
 
     /// The line under the summary cards.
-    static func summaryCaption(range: AtlasRange, total: AtlasCounts, sort: AtlasSort) -> String {
-        guard range != .allTime else { return "Everything you have ever uncovered" }
-        return "\(range.periodTitle) · \(AtlasFormat.squareKilometers(total.visitedSquareKilometers)) visited, "
-            + "\(AtlasFormat.squareKilometers(total.discoveredSquareKilometers)) of it new · "
-            + "sorted by \(sort == .discovered ? "new" : "visited")"
+    static func summaryCaption(sort: AtlasSort) -> String {
+        switch sort {
+        case .discovered: "All time · sorted by most discovered"
+        case .popular:    "All time · sorted by most popular: an area counts once for each day you walked it"
+        }
     }
 
     // MARK: - Levels
@@ -84,13 +69,13 @@ struct AtlasView: View {
                 Button {
                     model.level = level
                 } label: {
-                    Text("\(level.title) · \(model.rowsByLevel[level]?.count ?? 0)")
+                    Text("\(level.title) · \(model.placesByLevel[level]?.count ?? 0)")
                         .font(.callout.weight(.semibold))
                         .foregroundStyle(model.level == level ? Color.primary : Color.secondary)
                         .padding(.vertical, 6)
                         .overlay(alignment: .bottom) {
                             Rectangle()
-                                .fill(model.level == level ? Color(AtlasPalette.dynamicColor(for: .new)) : .clear)
+                                .fill(model.level == level ? Color(AtlasPalette.accent) : .clear)
                                 .frame(height: 3)
                         }
                 }
@@ -101,51 +86,26 @@ struct AtlasView: View {
         }
     }
 
-    private var legend: some View {
-        HStack(spacing: 14) {
-            ForEach([(AtlasCellKind.new, "New"), (.visitedAgain, "Visited again"), (.before, "Explored before")],
-                    id: \.1) { kind, title in
-                HStack(spacing: 5) {
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(Color(AtlasPalette.dynamicColor(for: kind)))
-                        .stroke(Color.secondary.opacity(0.4), lineWidth: kind == .before ? 1 : 0)
-                        .frame(width: 9, height: 9)
-                    Text(title)
-                }
-            }
-        }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-    }
-
     // MARK: - Places
 
     @ViewBuilder
     private var placeCards: some View {
-        if model.rows.isEmpty {
-            Text(Self.emptyText(range: model.range))
+        if model.places.isEmpty {
+            Text("Nowhere visited yet.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .padding(.vertical, 16)
         } else {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
-                ForEach(model.rows) { row in
+                ForEach(model.places) { place in
                     NavigationLink {
-                        AtlasShareView(atlas: model.atlas, place: row.place, onNavigate: onNavigate)
+                        AtlasShareView(atlas: model.atlas, place: place, onNavigate: onNavigate)
                     } label: {
-                        PlaceCard(row: row, model: model)
+                        PlaceCard(place: place, model: model)
                     }
                     .buttonStyle(.plain)
                 }
             }
-        }
-    }
-
-    static func emptyText(range: AtlasRange) -> String {
-        switch range {
-        case .today:   "Nowhere visited today."
-        case .allTime: "Nowhere visited yet."
-        default:       "Nowhere visited in this period."
         }
     }
 }
@@ -157,11 +117,10 @@ private struct SummaryCard: View {
     let count: Int
     let unit: String
     let isSelected: Bool
-    /// Nil when there is nothing to choose, as for all time.
-    let action: (() -> Void)?
+    let action: () -> Void
 
     var body: some View {
-        Button { action?() } label: {
+        Button(action: action) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(label)
                     .font(.caption2.weight(.bold))
@@ -182,7 +141,6 @@ private struct SummaryCard: View {
                         in: RoundedRectangle(cornerRadius: 16))
         }
         .buttonStyle(.plain)
-        .disabled(action == nil)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
@@ -192,17 +150,15 @@ private struct SummaryCard: View {
 private struct PlaceCard: View {
     @Environment(\.colorScheme) private var colorScheme
 
-    let row: AtlasRow
+    let place: AtlasPlace
     let model: AtlasModel
 
     @State private var footprint: UIImage?
 
-    /// Everything a footprint is drawn from. The counts change when a reload adds cells.
+    /// Everything a footprint is drawn from. The area count changes when a reload adds cells.
     private struct FootprintKey: Equatable {
         let place: String
         let areas: Int
-        let counts: AtlasCounts
-        let cutoff: Date?
         let isDark: Bool
     }
 
@@ -220,7 +176,7 @@ private struct PlaceCard: View {
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .accessibilityHidden(true)
 
-            Text(row.place.name)
+            Text(place.name)
                 .font(.headline)
                 .lineLimit(1)
                 .padding(.top, 8)
@@ -235,13 +191,12 @@ private struct PlaceCard: View {
         .padding(.top, 8)
         .padding(.bottom, 12)
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
-        // Drawn when the card scrolls into view, and again when the period or appearance changes.
+        // Drawn when the card scrolls into view, and again when the appearance changes.
         // The map behind it is fetched once per place and kept.
-        .task(id: FootprintKey(place: row.id, areas: row.place.areaCount, counts: row.counts,
-                               cutoff: model.cutoff, isDark: colorScheme == .dark)) {
-            let cells = model.atlas.footprint(of: row.place, since: model.cutoff)
+        .task(id: FootprintKey(place: place.id, areas: place.areaCount, isDark: colorScheme == .dark)) {
+            let cells = model.atlas.cellIDs(of: place)
             let isDark = colorScheme == .dark
-            let mapRect = AtlasFootprint.layout(of: cells.map(\.id))?.mapRect
+            let mapRect = AtlasFootprint.layout(of: cells)?.mapRect
             // The plain footprint shows until the map arrives, and stays if it cannot.
             let cached = mapRect.flatMap { AtlasFootprint.cachedMap(of: $0) }
             footprint = AtlasFootprint.image(cells: cells, isDark: isDark, map: cached)
@@ -251,12 +206,12 @@ private struct PlaceCard: View {
         }
     }
 
+    /// Both counts, with the one the cards are sorted by in the accent colour.
     private var counts: Text {
-        let visited = Text(row.counts.visited.formatted()).fontWeight(.semibold)
-        guard model.range != .allTime else { return Text("\(visited) \(AtlasView.areaNoun(row.counts.visited))") }
-        let discovered = Text(row.counts.discovered.formatted())
-            .fontWeight(.semibold)
-            .foregroundStyle(Color(AtlasPalette.dynamicColor(for: .new)))
-        return Text("\(visited) visited · \(discovered) new")
+        let areas = Text(place.areaCount.formatted()).fontWeight(.semibold)
+            .foregroundStyle(model.sort == .discovered ? Color(AtlasPalette.accent) : Color.secondary)
+        let visits = Text(place.visits.formatted()).fontWeight(.semibold)
+            .foregroundStyle(model.sort == .popular ? Color(AtlasPalette.accent) : Color.secondary)
+        return Text("\(areas) \(AtlasView.areaNoun(place.areaCount)) · \(visits) \(place.visits == 1 ? "visit" : "visits")")
     }
 }

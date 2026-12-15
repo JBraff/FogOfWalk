@@ -11,7 +11,7 @@ final class AtlasShareCardTests: XCTestCase {
     private func place(_ level: AtlasLevel, _ name: String, areas: Int, squareKilometers: Double,
                        states: Int = 0, cities: Int = 0, firstVisit: Date? = nil) -> AtlasPlace {
         AtlasPlace(level: level, name: name, key: name, cellIndices: Array(0..<areas), firstVisit: firstVisit,
-                   squareKilometers: squareKilometers, stateCount: states, cityCount: cities)
+                   squareKilometers: squareKilometers, visits: areas, stateCount: states, cityCount: cities)
     }
 
     private func cellID(latitude: Double, longitude: Double) -> CellID {
@@ -54,17 +54,6 @@ final class AtlasShareCardTests: XCTestCase {
         XCTAssertEqual(AtlasFormat.squareKilometers(1234.4, locale: locale), "1,234 km²")
         XCTAssertEqual(AtlasFormat.areas(1, locale: locale), "1 area")
         XCTAssertEqual(AtlasFormat.areas(9240, locale: locale), "9,240 areas")
-    }
-
-    func testSummaryLineNamesThePeriodAreaAndSort() {
-        let total = AtlasCounts(visited: 2576, discovered: 1572,
-                                visitedSquareKilometers: 5.04, discoveredSquareKilometers: 3.1)
-        XCTAssertEqual(AtlasView.summaryCaption(range: .month, total: total, sort: .discovered),
-                       "Past 30 days · \(AtlasFormat.squareKilometers(5.04)) visited, "
-                           + "\(AtlasFormat.squareKilometers(3.1)) of it new · sorted by new")
-        XCTAssertEqual(AtlasView.summaryCaption(range: .allTime, total: total, sort: .visited),
-                       "Everything you have ever uncovered")
-        XCTAssertEqual(AtlasView.emptyText(range: .today), "Nowhere visited today.")
     }
 
     // MARK: - Framing
@@ -171,12 +160,12 @@ final class AtlasShareCardTests: XCTestCase {
                        "Close in, a clearing follows the cell's real size")
     }
 
-    func testFootprintDrawsEachKindInItsColour() throws {
-        let image = AtlasFootprint.image(cells: [(id: CellID(x: 0, y: 0), kind: .new)], isDark: false, scale: 1)
+    func testFootprintDrawsExploredCellsOnFog() throws {
+        let image = AtlasFootprint.image(cells: [CellID(x: 0, y: 0)], isDark: false, scale: 1)
         let pixels = try XCTUnwrap(image.cgImage)
         let centre = pixelColor(at: CGPoint(x: pixels.width / 2, y: pixels.height / 2), in: pixels)
-        XCTAssertGreaterThan(centre.r, 200)
-        XCTAssertLessThan(centre.b, 40, "A newly discovered cell is gold")
+        XCTAssertGreaterThan(centre.r, 245)
+        XCTAssertGreaterThan(centre.b, 245, "An explored cell is white")
         let corner = pixelColor(at: CGPoint(x: 2, y: 2), in: pixels)
         XCTAssertEqual(Int(corner.r), 169, accuracy: 3, "The rest is fog")
     }
@@ -186,21 +175,13 @@ final class AtlasShareCardTests: XCTestCase {
             UIColor.white.setFill()
             context.fill(CGRect(origin: .zero, size: AtlasFootprint.size))
         }
-        let before = AtlasFootprint.image(cells: [(id: CellID(x: 0, y: 0), kind: .before)], isDark: false,
-                                          map: white, scale: 1)
-        var pixels = try XCTUnwrap(before.cgImage)
+        let image = AtlasFootprint.image(cells: [CellID(x: 0, y: 0)], isDark: false, map: white, scale: 1)
+        let pixels = try XCTUnwrap(image.cgImage)
         let centre = CGPoint(x: pixels.width / 2, y: pixels.height / 2)
         XCTAssertGreaterThan(pixelColor(at: centre, in: pixels).r, 245, "The map shows through an explored cell")
         let corner = pixelColor(at: CGPoint(x: 2, y: 2), in: pixels)
         XCTAssertLessThan(corner.r, 120, "Unvisited ground stays under dark fog")
         XCTAssertGreaterThan(corner.b, corner.r, "Dusk fog is blue-grey")
-
-        let new = AtlasFootprint.image(cells: [(id: CellID(x: 0, y: 0), kind: .new)], isDark: false,
-                                       map: white, scale: 1)
-        pixels = try XCTUnwrap(new.cgImage)
-        let tinted = pixelColor(at: centre, in: pixels)
-        XCTAssertGreaterThan(tinted.r, 200)
-        XCTAssertLessThan(tinted.b, 100, "A newly discovered cell is tinted gold over the map")
     }
 
     func testFootprintLayoutCentresThePlaceInItsMapRect() throws {
