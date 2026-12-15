@@ -13,11 +13,23 @@ struct AtlasShareView: View {
         case failed
     }
 
-    @State private var phase = Phase.loading
+    @State private var style = AtlasShareStyle.dusk
+    /// What has been made so far, by look.
+    @State private var phases: [AtlasShareStyle: Phase] = [:]
+
+    private var phase: Phase { phases[style] ?? .loading }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
+                Picker("Look", selection: $style) {
+                    ForEach(AtlasShareStyle.allCases) { style in
+                        Text(style.title).tag(style)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("atlasShareStyle")
+
                 card
                     .aspectRatio(AtlasShareCard.size.width / AtlasShareCard.size.height, contentMode: .fit)
                     .clipShape(RoundedRectangle(cornerRadius: 18))
@@ -49,7 +61,7 @@ struct AtlasShareView: View {
         }
         .navigationTitle(place.name)
         .navigationBarTitleDisplayMode(.inline)
-        .task { await load() }
+        .task(id: style) { await load() }
     }
 
     @ViewBuilder
@@ -82,14 +94,15 @@ struct AtlasShareView: View {
 
     /// Runs when the view appears and from Try Again. An image already made is kept.
     private func load() async {
-        if case .ready = phase { return }
-        phase = .loading
+        let style = style
+        if case .ready = phases[style] { return }
+        phases[style] = .loading
         do {
-            let image = try await AtlasShareCard.image(for: place, cells: atlas.cellIDs(of: place))
-            phase = .ready(image, AtlasShareCard.write(image, named: place.name))
+            let image = try await AtlasShareCard.image(for: place, cells: atlas.cellIDs(of: place), style: style)
+            phases[style] = .ready(image, AtlasShareCard.write(image, named: place.name, style: style))
         } catch {
-            // Leaving the screen cancels the task; that is not a failed download.
-            if !Task.isCancelled { phase = .failed }
+            // Leaving the screen or changing the look cancels the task; that is not a failed download.
+            if !Task.isCancelled { phases[style] = .failed }
         }
     }
 }
