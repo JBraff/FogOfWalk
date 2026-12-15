@@ -33,6 +33,7 @@ FogOfWalk/
       LocalityGeocoder.swift         # Reverse-geocodes cells → locality/state/country (CLGeocoder)
       DiscoveryStatsModel.swift      # Stats sheet model: counts, streaks, locality/state/country lists
       USState.swift                  # 50-state normalization for the States list
+      AtlasModel.swift               # Admin-mode atlas prototype: cells grouped into cities, states and countries, counted per period
       BackupService.swift            # Versioned JSON export/import: merge or atomic replace
       FlightData.swift               # Finds past flights from cell dates; removes flight cells and the landmarks only they found
     Services/
@@ -56,7 +57,11 @@ FogOfWalk/
       LandmarkInteractionFixture.swift # Debug-only in-memory map for XCUITest gestures
       LandmarkDetailView.swift       # Sheet for a tapped discovered pin
       StatsView.swift                # Bottom HUD: "N discovered/visited" (tap flips) with a range menu (Today, 7 days, 30 days, Highlight Off), Paused, buttons
-      DiscoveryStatsView.swift       # Stats sheet (Swift Charts)
+      DiscoveryStatsView.swift       # Stats sheet (Swift Charts); Your Atlas link in admin mode
+      AtlasView.swift                # Atlas prototype screen: period picker, summary cards, footprint cards per place
+      AtlasFootprint.swift           # Place-card thumbnails (pure CG), atlas colours, place geometry
+      AtlasShareCard.swift           # Share image: map snapshot under Dusk fog with a caption (pure CG over MKMapSnapshotter)
+      AtlasShareView.swift           # Share image preview with Share and Show on Map
       SettingsView.swift             # Fog style picker, Show Landmarks and Boost Visited Areas switches; Pause When Still switch (normal Fog, admin mode only); Flight Mode status and Clear Flight Data (admin mode or Study); backup export/import; Study-only "Location Study" section; Version row and Admin Mode switch
       LocationPermissionBanner.swift # Banner for denied location or While Using → Always upgrade
   FogOfWalkTests/                    # XCTest unit tests: roughly one <Type>Tests.swift per production type, plus
@@ -548,6 +553,46 @@ still computes the full lists; the cap is view-only.
 Tapping a locality row navigates the map through `MapNavigationTarget`. There is **no
 "% of city explored" feature**: it was removed along with `ExplorationStore.totalCellCount`
 in commit 938ef32, so ignore older docs that describe it.
+
+### Atlas prototype (admin mode)
+
+With `GridSettings.adminMode` on, the stats sheet shows a **Your Atlas** link above its
+cards; with it off the sheet is unchanged. The atlas is a proof of concept for reworking the
+places lists and for share images, and its design is not final.
+
+`AtlasModel.load(context:)` reads every 50 m `VisitedCell` once into an `Atlas`, which groups
+them into cities, states (the 50 US states through `USState`) and countries (resolved
+labels). A cell without a label is left out of that level's places and still counts in the
+totals. It stores nothing new. Three rules differ from the stats lists, because a wrong
+grouping here draws a wrong map: a city is a locality name within its state and country, so
+two Portlands are two cards (cells still waiting for a state and country join the largest
+city of that name); the geocoder's "Unknown" locality is not a city; and a state label
+counts only where `USState.couldContain` says a US state could be, since other countries
+reuse the abbreviations. For the chosen
+period (`AtlasRange`: Today, 7 days, 30 days, sharing `HighlightRange`'s cutoffs, or All
+time) a cell is **discovered** when `firstVisited` falls in the period and **visited** when
+`lastVisited` does (or `firstVisited`, for a row without one). `lastVisited` is the latest
+visit, so "visited in the last N days" is exact. All time, the two counts are equal. Areas
+are also given in square kilometres (`GridMath.squareKilometers(of:)`: 0.0025 km² ×
+cos(latitude) per cell, because the grid is uniform in degrees).
+
+`AtlasView` shows a period picker, Discovered and Visited summary cards (tapping one sorts
+the places by it), Cities, States and Countries tabs, and a grid of place cards.
+`AtlasFootprint` draws each card's thumbnail from the place's cells in their true relative
+positions: white for explored before the period, blue for visited again, gold for new.
+
+Tapping a card opens `AtlasShareView`. `AtlasShareCard.image(for:cells:)` photographs the
+light map with `MKMapSnapshotter` (it needs the network) and `render` draws over it: dark
+translucent Dusk fog with a cloud texture, a clearing per visited cell, and a caption with
+the place's name, areas, square kilometres, state and city counts and first-visit month.
+The image is 4:5 at 1080 × 1350 pixels. `mapRect(for:level:)` fits the place's cells between
+the wordmark and the caption and never shows less ground than `minimumMeters(for:)`; state
+and country borders are not known, so that minimum is what makes a state card read as a
+state. When cells project smaller than half a point (`regionalCellSize`), clearings get a
+larger floor and a halo so each visited town glows. The image is written as a JPEG to the
+temporary directory for `ShareLink`. All of this runs on the main actor, so a place with
+tens of thousands of cells holds the screen while its image is drawn. Show on Map reuses
+the stats lists' `localityGeometry`.
 
 ## Implementation details
 

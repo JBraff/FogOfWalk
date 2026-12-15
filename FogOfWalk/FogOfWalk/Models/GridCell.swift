@@ -59,6 +59,13 @@ enum GridMath {
         )
     }
 
+    /// Ground area of a cell in square kilometres. The grid is uniform in degrees, so a cell
+    /// narrows east-west with latitude.
+    static func squareKilometers(of cell: CellID) -> Double {
+        let side = kCellSizeMeters / 1000
+        return side * side * cos(center(for: cell).latitude * .pi / 180)
+    }
+
     /// Smallest cosine of latitude used when padding a longitude range.
     ///
     /// Longitude degrees shrink as `cos(latitude)`, so a metre-radius converted to degrees

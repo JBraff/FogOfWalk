@@ -50,7 +50,7 @@ struct LocalityStats: Identifiable {
 
 /// Cut the longitude circle at its largest empty gap, so a locality straddling
 /// the date line has the same compact extent and mean as an ordinary locality.
-private func localityGeometry(_ cells: [CellID]) -> (center: CLLocationCoordinate2D, span: MKCoordinateSpan) {
+func localityGeometry(_ cells: [CellID]) -> (center: CLLocationCoordinate2D, span: MKCoordinateSpan) {
     guard !cells.isEmpty else {
         return (CLLocationCoordinate2D(), MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01))
     }

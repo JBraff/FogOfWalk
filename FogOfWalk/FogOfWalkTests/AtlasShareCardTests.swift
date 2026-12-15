@@ -1,0 +1,150 @@
+import XCTest
+import MapKit
+@testable import FogOfWalk
+
+@MainActor
+final class AtlasShareCardTests: XCTestCase {
+
+    private let locale = Locale(identifier: "en_US")
+    private let utc = TimeZone(identifier: "UTC")!
+
+    private func place(_ level: AtlasLevel, _ name: String, areas: Int, squareKilometers: Double,
+                       states: Int = 0, cities: Int = 0, firstVisit: Date? = nil) -> AtlasPlace {
+        AtlasPlace(level: level, name: name, key: name, cellIndices: Array(0..<areas), firstVisit: firstVisit,
+                   squareKilometers: squareKilometers, stateCount: states, cityCount: cities)
+    }
+
+    private func cellID(latitude: Double, longitude: Double) -> CellID {
+        GridMath.cellID(for: CLLocationCoordinate2D(latitude: latitude, longitude: longitude))
+    }
+
+    // MARK: - Caption
+
+    func testCaptionNamesThePlaceItsAreasAndFirstVisit() {
+        let march2025 = Date(timeIntervalSince1970: 1_741_780_800)   // 12 Mar 2025, 12:00 UTC
+        let country = AtlasShareCard.caption(
+            for: place(.countries, "United States", areas: 18_452, squareKilometers: 36.42,
+                       states: 11, cities: 37, firstVisit: march2025),
+            locale: locale, timeZone: utc)
+        XCTAssertEqual(country, AtlasShareCaption(kicker: "COUNTRY", title: "United States",
+                                                  stats: "18,452 areas · 36 km² uncovered",
+                                                  detail: "11 states · 37 cities · since Mar 2025"))
+
+        let state = AtlasShareCard.caption(
+            for: place(.states, "Oregon", areas: 318, squareKilometers: 0.56, cities: 1, firstVisit: march2025),
+            locale: locale, timeZone: utc)
+        XCTAssertEqual(state.kicker, "STATE")
+        XCTAssertEqual(state.stats, "318 areas · 0.6 km² uncovered")
+        XCTAssertEqual(state.detail, "1 city · since Mar 2025")
+
+        let city = AtlasShareCard.caption(for: place(.cities, "Kyoto", areas: 1, squareKilometers: 0.002),
+                                          locale: locale, timeZone: utc)
+        XCTAssertEqual(city.kicker, "CITY")
+        XCTAssertEqual(city.stats, "1 area · <0.1 km² uncovered")
+        XCTAssertEqual(city.detail, "", "A city with no dated visit has nothing more to say")
+    }
+
+    func testSquareKilometresKeepOneDecimalBelowTen() {
+        XCTAssertEqual(AtlasFormat.squareKilometers(0, locale: locale), "0.0 km²")
+        XCTAssertEqual(AtlasFormat.squareKilometers(0.0025, locale: locale), "<0.1 km²")
+        XCTAssertEqual(AtlasFormat.squareKilometers(0.07, locale: locale), "<0.1 km²")
+        XCTAssertEqual(AtlasFormat.squareKilometers(0.1, locale: locale), "0.1 km²")
+        XCTAssertEqual(AtlasFormat.squareKilometers(4.64, locale: locale), "4.6 km²")
+        XCTAssertEqual(AtlasFormat.squareKilometers(9.96, locale: locale), "10 km²")
+        XCTAssertEqual(AtlasFormat.squareKilometers(1234.4, locale: locale), "1,234 km²")
+        XCTAssertEqual(AtlasFormat.areas(1, locale: locale), "1 area")
+        XCTAssertEqual(AtlasFormat.areas(9240, locale: locale), "9,240 areas")
+    }
+
+    func testSummaryLineNamesThePeriodAreaAndSort() {
+        let total = AtlasCounts(visited: 2576, discovered: 1572,
+                                visitedSquareKilometers: 5.04, discoveredSquareKilometers: 3.1)
+        XCTAssertEqual(AtlasView.summaryCaption(range: .month, total: total, sort: .discovered),
+                       "Past 30 days · \(AtlasFormat.squareKilometers(5.04)) visited, "
+                           + "\(AtlasFormat.squareKilometers(3.1)) of it new · sorted by new")
+        XCTAssertEqual(AtlasView.summaryCaption(range: .allTime, total: total, sort: .visited),
+                       "Everything you have ever uncovered")
+        XCTAssertEqual(AtlasView.emptyText(range: .today), "Nowhere visited today.")
+    }
+
+    // MARK: - Framing
+
+    func testMapRectIsFourByFiveAndHoldsThePlaceAboveTheCaption() {
+        let cells = [cellID(latitude: 37.71, longitude: -122.51), cellID(latitude: 37.81, longitude: -122.39)]
+        let rect = AtlasShareCard.mapRect(for: cells, level: .cities)
+        XCTAssertEqual(rect.height / rect.width, 1.25, accuracy: 0.0001)
+        for cell in cells {
+            let point = MKMapPoint(GridMath.center(for: cell))
+            XCTAssertGreaterThan(point.x, rect.minX)
+            XCTAssertLessThan(point.x, rect.maxX)
+            let fraction = (point.y - rect.minY) / rect.height
+            XCTAssertGreaterThan(fraction, AtlasShareCard.contentTop)
+            XCTAssertLessThan(fraction, AtlasShareCard.contentBottom)
+        }
+    }
+
+    func testOneCellStillGetsAUsefulFrame() {
+        let cell = cellID(latitude: 45.52, longitude: -122.68)
+        let pointsPerMeter = MKMapPointsPerMeterAtLatitude(45.52)
+        for level in AtlasLevel.allCases {
+            let rect = AtlasShareCard.mapRect(for: [cell], level: level)
+            XCTAssertGreaterThanOrEqual(rect.width / pointsPerMeter,
+                                        AtlasShareCard.minimumMeters(for: level) * 0.99)
+            XCTAssertTrue(rect.contains(MKMapPoint(GridMath.center(for: cell))))
+        }
+    }
+
+    func testPlaceAcrossTheDateLineStaysTogether() {
+        let cells = [cellID(latitude: -17, longitude: 179.95), cellID(latitude: -17, longitude: -179.95)]
+        let box = AtlasGeometry.boundingMapRect(of: AtlasGeometry.mapPoints(for: cells))
+        XCTAssertLessThan(box.width, MKMapSize.world.width / 1000,
+                          "Two cells 0.1° apart across the date line are neighbours, not a world apart")
+    }
+
+    // MARK: - Drawing
+
+    func testFogCoversTheMapExceptOverVisitedCells() throws {
+        let white = UIGraphicsImageRenderer(size: AtlasShareCard.size).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: AtlasShareCard.size))
+        }
+        let caption = AtlasShareCaption(kicker: "CITY", title: "Springfield", stats: "1 area", detail: "")
+        let visited = CGPoint(x: 200, y: 200)
+        let image = AtlasShareCard.render(map: white, cellPoints: [visited], cellSize: 4, caption: caption)
+        let pixels = try XCTUnwrap(image.cgImage)
+
+        XCTAssertEqual(pixels.width, 1080)
+        XCTAssertEqual(pixels.height, 1350)
+        let scale = AtlasShareCard.scale
+        let clear = pixelColor(at: CGPoint(x: visited.x * scale, y: visited.y * scale), in: pixels)
+        XCTAssertGreaterThan(clear.r, 245, "The map shows through over a visited cell")
+        let fogged = pixelColor(at: CGPoint(x: 400 * scale, y: 300 * scale), in: pixels)
+        XCTAssertLessThan(fogged.r, 120, "Unvisited ground stays under dark fog")
+        XCTAssertGreaterThan(fogged.b, fogged.r, "Dusk fog is blue-grey")
+    }
+
+    func testRegionalImagesGetLargerClearings() {
+        XCTAssertGreaterThan(AtlasShareCard.clearingRadius(cellSize: 0.1),
+                             AtlasShareCard.clearingRadius(cellSize: 1))
+        XCTAssertEqual(AtlasShareCard.clearingRadius(cellSize: 10), 14.4, accuracy: 0.001,
+                       "Close in, a clearing follows the cell's real size")
+    }
+
+    func testFootprintDrawsEachKindInItsColour() throws {
+        let image = AtlasFootprint.image(cells: [(id: CellID(x: 0, y: 0), kind: .new)], isDark: false, scale: 1)
+        let pixels = try XCTUnwrap(image.cgImage)
+        let centre = pixelColor(at: CGPoint(x: pixels.width / 2, y: pixels.height / 2), in: pixels)
+        XCTAssertGreaterThan(centre.r, 200)
+        XCTAssertLessThan(centre.b, 40, "A newly discovered cell is gold")
+        let corner = pixelColor(at: CGPoint(x: 2, y: 2), in: pixels)
+        XCTAssertEqual(Int(corner.r), 169, accuracy: 3, "The rest is fog")
+    }
+
+    func testImageFileIsNamedAfterThePlace() throws {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 5)).image { _ in }
+        let url = try XCTUnwrap(AtlasShareCard.write(image, named: "Winston/Salem"))
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        XCTAssertEqual(url.lastPathComponent, "Winston Salem - Fog of Walk.jpg")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+    }
+}
