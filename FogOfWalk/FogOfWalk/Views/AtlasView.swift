@@ -43,8 +43,8 @@ struct AtlasView: View {
                         unit: "\(Self.areaNoun(model.total.areas)) · "
                             + AtlasFormat.squareKilometers(model.total.squareKilometers),
                         isSelected: model.sort == .discovered) { model.sort = .discovered }
-            SummaryCard(label: "POPULAR", value: AtlasFormat.days(model.total.popularity),
-                        unit: "days, your top \(AtlasPopularity.areas) areas",
+            SummaryCard(label: "POPULAR", value: model.total.days.formatted(),
+                        unit: "\(Self.dayNoun(model.total.days)) out walking",
                         isSelected: model.sort == .popular) { model.sort = .popular }
         }
     }
@@ -53,12 +53,15 @@ struct AtlasView: View {
         count == 1 ? "area" : "areas"
     }
 
+    static func dayNoun(_ count: Int) -> String {
+        count == 1 ? "day" : "days"
+    }
+
     /// The line under the summary cards.
     static func summaryCaption(sort: AtlasSort) -> String {
         switch sort {
         case .discovered: "All time · sorted by most discovered"
-        case .popular:    "All time · sorted by most popular: average days walked on a place's "
-                              + "\(AtlasPopularity.areas) most-walked areas"
+        case .popular:    "All time · sorted by most popular: the days you were there"
         }
     }
 
@@ -211,8 +214,8 @@ private struct PlaceCard: View {
     private var counts: Text {
         let areas = Text(place.areaCount.formatted()).fontWeight(.semibold)
             .foregroundStyle(model.sort == .discovered ? Color(AtlasPalette.accent) : Color.secondary)
-        let days = Text(AtlasFormat.days(place.popularity)).fontWeight(.semibold)
+        let days = Text(place.days.formatted()).fontWeight(.semibold)
             .foregroundStyle(model.sort == .popular ? Color(AtlasPalette.accent) : Color.secondary)
-        return Text("\(areas) \(AtlasView.areaNoun(place.areaCount)) · \(days) days")
+        return Text("\(areas) \(AtlasView.areaNoun(place.areaCount)) · \(days) \(AtlasView.dayNoun(place.days))")
     }
 }
