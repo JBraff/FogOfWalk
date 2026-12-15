@@ -33,7 +33,7 @@ FogOfWalk/
       LocalityGeocoder.swift         # Reverse-geocodes cells → locality/state/country (CLGeocoder)
       DiscoveryStatsModel.swift      # Stats sheet model: counts, streaks, locality/state/country lists
       USState.swift                  # 50-state normalization for the States list
-      AtlasModel.swift               # Admin-mode atlas prototype: cells grouped into cities, states and countries, counted per period
+      AtlasModel.swift               # Admin-mode atlas prototype: cells grouped into cities, states and countries, all time
       BackupService.swift            # Versioned JSON export/import: merge or atomic replace
       FlightData.swift               # Finds past flights from cell dates; removes flight cells and the landmarks only they found
     Services/
@@ -58,7 +58,7 @@ FogOfWalk/
       LandmarkDetailView.swift       # Sheet for a tapped discovered pin
       StatsView.swift                # Bottom HUD: "N discovered/visited" (tap flips) with a range menu (Today, 7 days, 30 days, Highlight Off), Paused, buttons
       DiscoveryStatsView.swift       # Stats sheet (Swift Charts); Your Atlas link in admin mode
-      AtlasView.swift                # Atlas prototype screen: period picker, summary cards, footprint cards per place
+      AtlasView.swift                # Atlas prototype screen: sorting summary cards, footprint cards per place
       AtlasFootprint.swift           # Place-card thumbnails (CG, over a cached map snapshot), atlas colours, place geometry
       AtlasShareCard.swift           # Share image: map snapshot under Dusk fog with a caption (pure CG over MKMapSnapshotter)
       AtlasShareView.swift           # Share image preview with Share and Show on Map
@@ -568,23 +568,20 @@ grouping here draws a wrong map: a city is a locality name within its state and 
 two Portlands are two cards (cells still waiting for a state and country join the largest
 city of that name); the geocoder's "Unknown" locality is not a city; and a state label
 counts only where `USState.couldContain` says a US state could be, since other countries
-reuse the abbreviations. For the chosen
-period (`AtlasRange`: Today, 7 days, 30 days, sharing `HighlightRange`'s cutoffs, or All
-time) a cell is **discovered** when `firstVisited` falls in the period and **visited** when
-`lastVisited` does (or `firstVisited`, for a row without one). `lastVisited` is the latest
-visit, so "visited in the last N days" is exact. All time, the two counts are equal. Areas
-are also given in square kilometres (`GridMath.squareKilometers(of:)`: 0.0025 km² ×
-cos(latitude) per cell, because the grid is uniform in degrees).
+reuse the abbreviations. The atlas is all time only. Each place has its **areas** (cells)
+and its **visits**: every cell's `daysVisited` added up, so an area counts once for each
+day it was walked. Areas are also given in square kilometres (`GridMath.squareKilometers(of:)`:
+0.0025 km² × cos(latitude) per cell, because the grid is uniform in degrees).
 
-`AtlasView` shows a period picker, Discovered and Visited summary cards (tapping one sorts
-the places by it), Cities, States and Countries tabs, and a grid of place cards.
-`AtlasFootprint` draws each card's thumbnail from the place's cells in their true relative
-positions: white for explored before the period, blue for visited again, gold for new.
-That plain thumbnail shows first. `AtlasFootprint.map(of:)` then photographs the light map
-over the same ground (`layout(of:).mapRect`) with `MKMapSnapshotter` as the card scrolls into
-view, keeps it in memory for the life of the app, and the card is redrawn with the map under
-the share image's Dusk fog, drawn by the same `AtlasShareCard.drawFog` so the clearings glow
-the same way, with round blue and gold tints for the period. Offline, the plain thumbnail stays.
+`AtlasView` shows Discovered and Popular summary cards (tapping one sorts the places by
+areas or by visits, the other count breaking ties), Cities, States and Countries tabs, and
+a grid of place cards. `AtlasFootprint` draws each card's thumbnail from the place's cells
+in their true relative positions, as white squares on plain fog. That plain thumbnail shows
+first. `AtlasFootprint.map(of:)` then photographs the light map over the same ground
+(`layout(of:).mapRect`) with `MKMapSnapshotter` as the card scrolls into view, keeps it in
+memory for the life of the app, and the card is redrawn with the map under the share
+image's Dusk fog, drawn by the same `AtlasShareCard.drawFog` so the clearings glow the same
+way. Offline, the plain thumbnail stays.
 
 Tapping a card opens `AtlasShareView`. `AtlasShareCard.image(for:cells:)` photographs the
 light map with `MKMapSnapshotter` (it needs the network) and `render` draws over it: dark
