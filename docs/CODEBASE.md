@@ -17,6 +17,7 @@ FogOfWalk/
     Info.plist                       # Location + motion purpose strings, UIBackgroundModes [location],
                                      # single scene, CFBundleDisplayName = $(FOG_APP_DISPLAY_NAME)
     landmarks.sqlite                 # Bundled Wikidata landmark DB (~4 MB, R-tree indexed)
+    atlas_borders.bin                # Country and US state outlines for share images (~1.6 MB, Natural Earth)
     FogOfWalk.xcdatamodeld/          # Four model versions; .xccurrentversion = "FogOfWalk 4.xcdatamodel"
                                      # (v2 added Landmark + fetch index; v3 added VisitedCell.state/country;
                                      # v4 added VisitedCell.lastVisited/daysVisited)
@@ -34,6 +35,7 @@ FogOfWalk/
       DiscoveryStatsModel.swift      # Stats sheet model: counts, streaks, locality/state/country lists
       USState.swift                  # 50-state normalization for the States list
       AtlasModel.swift               # Atlas: cells grouped into cities, states and countries, all time
+      AtlasBorders.swift             # Reads atlas_borders.bin; finds the state or country around a place
       BackupService.swift            # Versioned JSON export/import: merge or atomic replace
       FlightData.swift               # Finds past flights from cell dates; removes flight cells and the landmarks only they found
     Services/
@@ -73,9 +75,11 @@ scripts/
   fetch_landmarks.py                 # Wikidata SPARQL → JSON
   test_fetch_landmarks.py            # python3 -m unittest discover -s scripts
   make_landmarks_db.py               # JSON → SQLite table + R-tree index
+  make_atlas_borders.py              # Natural Earth GeoJSON → atlas_borders.bin (see SETUP.md)
+  test_make_atlas_borders.py         # python3 -m unittest discover -s scripts
   landmarks_10.json, landmarks_preview.json   # Checked-in inputs
   landmarks.sqlite                   # Byte-identical copy of the shipped DB
-SETUP.md                             # Project wiring, Study build, regenerating landmarks.sqlite
+SETUP.md                             # Project wiring, Study build, regenerating landmarks.sqlite and atlas_borders.bin
 ```
 
 ## Architecture
@@ -611,10 +615,18 @@ other's. `AtlasShareCard.image(for:cells:)` photographs the
 light map with `MKMapSnapshotter` (it needs the network) and `render` draws over it: dark
 translucent Dusk fog with a cloud texture, a clearing per visited cell, and a caption with
 the place's name, areas, square kilometres, state and city counts and first-visit month.
-The image is 4:5 at 1080 × 1350 pixels. `mapRect(for:level:)` fits the place's cells between
-the wordmark and the caption and never shows less ground than `minimumMeters(for:)`; state
-and country borders are not known, so that minimum is what makes a state card read as a
-state. When cells project smaller than half a point (`regionalCellSize`), clearings get a
+The image is 4:5 at 1080 × 1350 pixels. `mapRect(for:level:border:)` fits the place's cells
+between the wordmark and the caption. For a state or country, `AtlasBorders.border(around:level:)`
+finds the outline holding most of a sample of its cells (or the nearest within 20 km, as the
+simplified coasts can miss a harbour, a tie going to the first in the file). The frame also
+holds the rings walked in and the border's main ring when it is within 500 km
+(`AtlasBorder.frame(around:)`), so Monaco fills the image, a state walked in one town shows
+all of itself, Corsica is shown with mainland France, and Hawaii is not shown with the lower
+48. The outline is drawn as a thin light line over the fog. Outlines under 10 km across
+(`smallestOutlinedMeters`) frame the image but are not drawn: Natural Earth draws Monaco
+nearly twice its size. Without a border, as for a city, the frame never shows less ground than
+`minimumMeters(for:)`. The bundled outlines load once, on the first state or country image
+(about a tenth of a second in a simulator debug build). When cells project smaller than half a point (`regionalCellSize`), clearings get a
 larger floor and a halo so each visited town glows. The image is written as a JPEG to the
 temporary directory for `ShareLink`. All of this runs on the main actor, so a place with
 tens of thousands of cells holds the screen while its image is drawn. The image is a
