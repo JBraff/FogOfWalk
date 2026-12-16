@@ -150,20 +150,24 @@ xcodebuild -project FogOfWalk/FogOfWalk.xcodeproj -scheme FogOfWalk \
 
 # Full suite (unit + UI tests): required before the task is done
 xcodebuild -project FogOfWalk/FogOfWalk.xcodeproj -scheme FogOfWalk \
-  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' test
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -parallel-testing-worker-count 2 test
 
 # While iterating: unit tests only, plus the UI test class for the area you changed
 xcodebuild -project FogOfWalk/FogOfWalk.xcodeproj -scheme FogOfWalk \
-  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -only-testing:FogOfWalkTests test
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -parallel-testing-worker-count 2 \
+  -only-testing:FogOfWalkTests test
 xcodebuild -project FogOfWalk/FogOfWalk.xcodeproj -scheme FogOfWalk \
-  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -parallel-testing-worker-count 2 \
   -only-testing:FogOfWalkUITests/StatsSheetTabsTests test
 ```
 
-The four UI tests take most of a full run's time (about 80 of 90 seconds); the 500-plus unit
-tests take about 20. Iterate with unit tests and the relevant UI class, then run the full suite
-once at the end. If that simulator doesn't exist, pick one from
-`xcrun simctl list devices available | grep iPhone`.
+The UI tests take most of a full run's time; the 500-plus unit tests take about 20 seconds.
+Iterate with unit tests and the relevant UI class, then run the full suite once at the end.
+Keep `-parallel-testing-worker-count 2`: Xcode runs tests on clones of the simulator, and its
+default worker count boots more clones than there are UI test classes. A spare clone's runner
+then often fails to launch and marks the run failed even though every test passed. Two workers
+ran clean and took about 90 seconds; the default took longer. If that simulator doesn't exist,
+pick one from `xcrun simctl list devices available | grep iPhone`.
 The latest landmark implementation full-suite result is in `docs/evidence/native-landmark-annotations.md`.
 Study-specific evidence remains in `docs/evidence/automatic-pause-resume-prototype.md`.
 
@@ -178,6 +182,15 @@ Study-specific evidence remains in `docs/evidence/automatic-pause-resume-prototy
   generates it, and there is no CI. If `xcodebuild test` fails with "FogOfWalkTests isn't a
   member of the specified test plan or scheme" and no source changed, suspect the autocreated
   scheme, not the code.
+- **"FogOfWalkUITests-Runner encountered an error" with every test passing:** the runner failed
+  to launch on a clone ("Busy", "NotFound" or "Unable to boot deleted device"). It is not a test
+  failure. Check that the command has two workers and that no other run uses the same simulator,
+  then rerun.
+- **A UI test fails at its first tap although the element exists:** look at the screen recording
+  in the result bundle. If it shows the home screen, the app never came to the front and the
+  simulator's saved state is broken; clones inherit it, so every run fails the same way. Confirm
+  by running the test on a newly created simulator. If it passes there, ask the owner before
+  erasing or replacing the shared simulator.
 - **Simulating movement:** in the running simulator, use **Features → Location → City Bicycle
   Ride**.
 
