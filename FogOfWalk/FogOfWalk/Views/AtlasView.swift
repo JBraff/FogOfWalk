@@ -41,25 +41,8 @@ struct AtlasView: View {
     // MARK: - Levels
 
     private var levelTabs: some View {
-        HStack(spacing: 20) {
-            ForEach(AtlasLevel.allCases) { level in
-                Button {
-                    model.level = level
-                } label: {
-                    Text("\(level.title) · \(model.placesByLevel[level]?.count ?? 0)")
-                        .font(.callout.weight(.semibold))
-                        .foregroundStyle(model.level == level ? Color.primary : Color.secondary)
-                        .padding(.vertical, 6)
-                        .overlay(alignment: .bottom) {
-                            Rectangle()
-                                .fill(model.level == level ? Color(AtlasPalette.accent) : .clear)
-                                .frame(height: 3)
-                        }
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(model.level == level ? .isSelected : [])
-            }
-            Spacer()
+        AtlasLevelTabs(counts: model.placesByLevel.mapValues(\.count), selection: model.level) {
+            model.level = $0
         }
     }
 
@@ -83,6 +66,52 @@ struct AtlasView: View {
                     .buttonStyle(.plain)
                 }
             }
+        }
+    }
+}
+
+// MARK: - AtlasLevelTabs
+
+/// The Cities, States and Countries tabs with their place counts. Each label stays on one
+/// line; when large text makes the row too wide it scrolls sideways instead of wrapping.
+struct AtlasLevelTabs: View {
+    let counts: [AtlasLevel: Int]
+    let selection: AtlasLevel
+    let onSelect: (AtlasLevel) -> Void
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 20) {
+                tabs
+                Spacer(minLength: 0)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 20) {
+                    tabs
+                }
+            }
+        }
+    }
+
+    private var tabs: some View {
+        ForEach(AtlasLevel.allCases) { level in
+            Button {
+                onSelect(level)
+            } label: {
+                Text("\(level.title) · \(counts[level] ?? 0)")
+                    .font(.callout.weight(.semibold))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .foregroundStyle(selection == level ? Color.primary : Color.secondary)
+                    .padding(.vertical, 6)
+                    .overlay(alignment: .bottom) {
+                        Rectangle()
+                            .fill(selection == level ? Color(AtlasPalette.accent) : .clear)
+                            .frame(height: 3)
+                    }
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(selection == level ? .isSelected : [])
         }
     }
 }
