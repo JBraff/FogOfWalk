@@ -124,7 +124,8 @@ private struct FullScreenImage: Identifiable {
     let image: UIImage
 }
 
-/// A share image filling the screen on black. Tapping anywhere closes it.
+/// A share image filling the screen on black that pinches to zoom. A tap when not zoomed
+/// closes it.
 private struct AtlasFullScreenImage: View {
     let image: UIImage
     let name: String
@@ -133,12 +134,8 @@ private struct AtlasFullScreenImage: View {
     var body: some View {
         ZStack(alignment: .topTrailing) {
             Color.black.ignoresSafeArea()
-            Image(uiImage: image)
-                .resizable()
-                .scaledToFit()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .accessibilityLabel("Share image for \(name)")
-                .accessibilityIdentifier("atlasFullScreenImage")
+            ZoomableImageView(image: image, accessibilityLabel: "Share image for \(name)") { dismiss() }
+                .ignoresSafeArea()
             Button {
                 dismiss()
             } label: {
@@ -152,8 +149,6 @@ private struct AtlasFullScreenImage: View {
             .accessibilityIdentifier("atlasFullScreenClose")
             .padding(16)
         }
-        .contentShape(Rectangle())
-        .onTapGesture { dismiss() }
         .statusBarHidden()
     }
 }

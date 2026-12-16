@@ -78,8 +78,27 @@ final class StatsSheetTabsTests: XCTestCase {
 
         image.tap()
         XCTAssertTrue(fullScreen.waitForExistence(timeout: 5))
+        XCTAssertEqual(fullScreen.value as? String, "Fit to screen")
+        fullScreen.pinch(withScale: 3, velocity: 1)
+        XCTAssertEqual(fullScreen.value as? String, "Zoomed in", "Pinching must zoom the image")
         fullScreen.tap()
-        XCTAssertTrue(fullScreen.waitForNonExistence(timeout: 5), "Tapping the full-screen image must close it")
+        XCTAssertTrue(fullScreen.exists, "A tap while zoomed must zoom out, not close")
+        XCTAssertTrue(waitForValue("Fit to screen", of: fullScreen))
+
+        fullScreen.doubleTap()
+        XCTAssertTrue(waitForValue("Zoomed in", of: fullScreen), "Double-tap must zoom in")
+        fullScreen.doubleTap()
+        XCTAssertTrue(waitForValue("Fit to screen", of: fullScreen), "Double-tap must zoom back out")
+
+        fullScreen.tap()
+        XCTAssertTrue(fullScreen.waitForNonExistence(timeout: 5), "A tap when not zoomed must close it")
+    }
+
+    @MainActor
+    private func waitForValue(_ value: String, of element: XCUIElement) -> Bool {
+        let predicate = NSPredicate(format: "value == %@", value)
+        return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: element)],
+                                timeout: 5) == .completed
     }
 
     /// A fresh simulator asks for location on first launch; answering keeps the map usable.
