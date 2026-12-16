@@ -1204,6 +1204,25 @@ final class ExplorationStoreTests: XCTestCase {
         }
     }
 
+    // The stats sheet resets its Atlas on this, since an import can keep the count.
+    func testImportsAndReplacementAdvanceTheHistoryGenerationButWalksDoNot() async throws {
+        try await MainActor.run {
+            let store = ExplorationStore(container: makeInMemoryContainer())
+            store.configure()
+            let before = store.historyGeneration
+            store.addCell(CellID(x: 1, y: 1))
+            XCTAssertEqual(store.historyGeneration, before, "Recording a walk is not an import")
+
+            // A merge that only moves an existing cell's dates keeps the count.
+            _ = try store.addCells([BackupVisitedCell(cellX: 1, cellY: 1, cellSizeMeters: kCellSizeMeters,
+                                                      firstVisited: Date(timeIntervalSince1970: 0),
+                                                      locality: nil)])
+            XCTAssertEqual(store.historyGeneration, before &+ 1)
+            store.reloadAfterReplacement()
+            XCTAssertEqual(store.historyGeneration, before &+ 2)
+        }
+    }
+
     func testRepeatVisitJoinsAMultiDayVisitedWindowButNotADiscoveredOne() async {
         await MainActor.run {
             let store = ExplorationStore(container: makeInMemoryContainer())

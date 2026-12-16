@@ -3,68 +3,101 @@ import CoreData
 import MapKit
 import SwiftUI
 
-/// The two screens of the stats sheet, chosen at the top of it.
+/// The tabs of the stats sheet, the only way into Settings.
 enum StatsScreen: CaseIterable, Identifiable {
     /// The places explored (`AtlasView`). The sheet opens on it.
     case atlas
     /// The original stats: daily discoveries, places by count, all-time totals and landmarks.
-    case classic
+    case stats
+    /// `SettingsView`.
+    case settings
 
     var id: Self { self }
 
     var title: String {
         switch self {
-        case .atlas:   "Atlas"
-        case .classic: "Classic"
+        case .atlas:    "Atlas"
+        case .stats:    "Stats"
+        case .settings: "Settings"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .atlas:    "map"
+        case .stats:    "chart.bar.xaxis"
+        case .settings: "gearshape"
         }
     }
 }
 
-struct DiscoveryStatsView: View {
+/// `Settings` is `SettingsView` in the app; a UI-test fixture supplies its own.
+struct DiscoveryStatsView<Settings: View>: View {
     @Environment(ExplorationStore.self)  private var store
     @Environment(LandmarkStore.self)     private var landmarkStore
     @Environment(\.dismiss)              private var dismiss
 
     var onNavigate: ((MapNavigationTarget) -> Void)?
+    private let settings: () -> Settings
+
+    init(onNavigate: ((MapNavigationTarget) -> Void)? = nil,
+         @ViewBuilder settings: @escaping () -> Settings) {
+        self.onNavigate = onNavigate
+        self.settings = settings
+    }
 
     /// Always the atlas when the sheet opens; the choice is not remembered.
     @State private var screen: StatsScreen = .atlas
     @State private var atlasModel = AtlasModel()
-    /// Read each time the classic screen is shown, not while the sheet opens on the atlas.
+    /// Read each time the Stats tab is shown, not while the sheet opens on the atlas.
     @State private var model = DiscoveryStatsModel()
     @State private var localityPeriod: LocalityPeriod = .thisWeek
 
     var body: some View {
-        NavigationStack {
-            Group {
-                switch screen {
-                case .atlas:   AtlasView(model: atlasModel, onNavigate: onNavigate)
-                case .classic: classicStats
-                }
-            }
-            .navigationTitle(screen.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Picker("Stats", selection: $screen) {
-                        ForEach(StatsScreen.allCases) { screen in
-                            Text(screen.title).tag(screen)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .fixedSize()
-                    .accessibilityIdentifier("statsScreen")
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+        TabView(selection: $screen) {
+            ForEach(StatsScreen.allCases) { screen in
+                Tab(screen.title, systemImage: screen.systemImage, value: screen) {
+                    content(for: screen)
                 }
             }
         }
+        // Reread now, so the Atlas never shows the old places when its tab comes back.
+        .onChange(of: store.historyGeneration) {
+            atlasModel.loadIfChanged(context: store.viewContext, cellCount: store.visitedCellsCache.count,
+                                     historyGeneration: store.historyGeneration)
+        }
     }
 
-    // MARK: - Classic
+    @ViewBuilder
+    private func content(for screen: StatsScreen) -> some View {
+        switch screen {
+        // An import or Clear Flight Data can remove or change the place an open share image
+        // shows, so the Atlas goes back to its list.
+        case .atlas:    tabStack(.atlas) { AtlasView(model: atlasModel, onNavigate: onNavigate) }
+                            .id(store.historyGeneration)
+        case .stats:    tabStack(.stats) { statsTab }
+        // Settings brings its own navigation stack and Done button.
+        case .settings: settings()
+        }
+    }
 
-    private var classicStats: some View {
+    private func tabStack<Content: View>(_ screen: StatsScreen,
+                                         @ViewBuilder content: () -> Content) -> some View {
+        NavigationStack {
+            content()
+                .navigationTitle(screen.title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }
+                    }
+                }
+        }
+    }
+
+    // MARK: - Stats
+
+    private var statsTab: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 24) {
@@ -287,6 +320,12 @@ struct DiscoveryStatsView: View {
         }
     }
 
+}
+
+extension DiscoveryStatsView where Settings == SettingsView {
+    init(onNavigate: ((MapNavigationTarget) -> Void)? = nil) {
+        self.init(onNavigate: onNavigate) { SettingsView() }
+    }
 }
 
 // MARK: - StatCard

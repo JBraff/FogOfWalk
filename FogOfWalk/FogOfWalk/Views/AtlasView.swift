@@ -5,7 +5,7 @@ import SwiftUI
 struct AtlasView: View {
     @Environment(ExplorationStore.self) private var store
 
-    /// Owned by the stats sheet, so switching to the classic screen and back keeps it.
+    /// Owned by the stats sheet, so switching to another tab and back keeps it.
     let model: AtlasModel
     var onNavigate: ((MapNavigationTarget) -> Void)?
 
@@ -20,7 +20,8 @@ struct AtlasView: View {
             .padding(.vertical, 12)
         }
         .task {
-            model.loadIfChanged(context: store.viewContext, cellCount: store.visitedCellsCache.count)
+            model.loadIfChanged(context: store.viewContext, cellCount: store.visitedCellsCache.count,
+                                historyGeneration: store.historyGeneration)
         }
     }
 

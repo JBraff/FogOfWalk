@@ -6,7 +6,8 @@ final class LandmarkFixtureIsolationTests: XCTestCase {
     func testFixtureLaunchNeverConstructsProductionServices() async {
         await MainActor.run {
             var builds = 0
-            for flag in ["-landmark-interaction-fixture", "-backup-import-fixture"] {
+            for flag in ["-landmark-interaction-fixture", "-backup-import-fixture",
+                         "-atlas-replacement-fixture"] {
                 let fixture = FogOfWalkApp.servicesForLaunch(arguments: [flag]) {
                     builds += 1
                     return "Production store and tracking"

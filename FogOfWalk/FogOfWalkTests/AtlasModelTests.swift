@@ -258,15 +258,41 @@ final class AtlasModelTests: XCTestCase {
             try? context.save()
 
             let model = AtlasModel()
-            model.loadIfChanged(context: context, cellCount: 1)
+            model.loadIfChanged(context: context, cellCount: 1, historyGeneration: 0)
             XCTAssertEqual(model.places.map(\.name), ["Alder"])
 
             insert(1, "Birch")
             try? context.save()
-            model.loadIfChanged(context: context, cellCount: 1)
+            model.loadIfChanged(context: context, cellCount: 1, historyGeneration: 0)
             XCTAssertEqual(model.places.map(\.name), ["Alder"], "Same count: coming back to the atlas does not reread")
-            model.loadIfChanged(context: context, cellCount: 2)
+            model.loadIfChanged(context: context, cellCount: 2, historyGeneration: 0)
             XCTAssertEqual(Set(model.places.map(\.name)), ["Alder", "Birch"])
+        }
+    }
+
+    // A backup replacement can change the cells at the same count; it advances the store's
+    // history generation, which makes the atlas reread.
+    func testLoadIfChangedRereadsWhenTheHistoryGenerationChanges() async {
+        await MainActor.run {
+            let container = makeInMemoryContainer()
+            let context = container.viewContext
+            let stored = VisitedCell(context: context)
+            stored.cellX = 0
+            stored.cellSizeMeters = kCellSizeMeters
+            stored.firstVisited = self.daysAgo(1)
+            stored.locality = "Alder"
+            try? context.save()
+
+            let model = AtlasModel()
+            model.loadIfChanged(context: context, cellCount: 1, historyGeneration: 0)
+            XCTAssertEqual(model.places.map(\.name), ["Alder"])
+
+            stored.locality = "Birch"
+            try? context.save()
+            model.loadIfChanged(context: context, cellCount: 1, historyGeneration: 0)
+            XCTAssertEqual(model.places.map(\.name), ["Alder"])
+            model.loadIfChanged(context: context, cellCount: 1, historyGeneration: 1)
+            XCTAssertEqual(model.places.map(\.name), ["Birch"])
         }
     }
 }

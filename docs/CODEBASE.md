@@ -56,8 +56,8 @@ FogOfWalk/
       LandmarkAnnotationView.swift   # Lightweight annotations + reusable fixed-size discovered pins / inert "?" hints
       LandmarkInteractionFixture.swift # Debug-only in-memory map for XCUITest gestures
       LandmarkDetailView.swift       # Sheet for a tapped discovered pin
-      StatsView.swift                # Bottom HUD: "N discovered/visited" (tap flips) with a range menu (Today, 7 days, 30 days, Highlight Off), Paused, buttons
-      DiscoveryStatsView.swift       # Stats sheet: Atlas | Classic switch; the Classic screen (Swift Charts)
+      StatsView.swift                # Bottom HUD: "N discovered/visited" (tap flips) with a range menu (Today, 7 days, 30 days, Highlight Off), Paused, the button that opens the stats sheet
+      DiscoveryStatsView.swift       # Stats sheet: Atlas, Stats and Settings tabs; the Stats screen (Swift Charts)
       AtlasView.swift                # Atlas screen (the stats sheet's first): sort picker, footprint cards per place
       AtlasFootprint.swift           # Place-card thumbnails (CG, over a cached map snapshot), atlas colours, place geometry
       AtlasShareCard.swift           # Share image: map snapshot under Dusk fog with a caption (pure CG over MKMapSnapshotter)
@@ -556,13 +556,17 @@ in commit 938ef32, so ignore older docs that describe it.
 
 ### Atlas
 
-The stats sheet (`DiscoveryStatsView`) has two screens, switched by an **Atlas | Classic**
-segmented picker in its navigation bar (`StatsScreen`). It always opens on the atlas; the
-choice is not remembered. **Classic** is the original stats screen described under
-Discovery Stats, unchanged; its model reads the cells each time Classic is shown. The
+The map HUD has one button, which opens the stats sheet (`DiscoveryStatsView`). The sheet
+has three tabs (`StatsScreen`): **Atlas**, **Stats** and **Settings**. It always opens on the
+atlas; the tab is not remembered. **Stats** is the original stats screen described under
+Discovery Stats, unchanged; its model reads the cells each time it is shown. **Settings** is
+`SettingsView`, which has no other way in. A backup import (Merge or Replace) or Clear Flight
+Data can change the cells without changing their count, so each advances
+`ExplorationStore.historyGeneration`; recording a walk does not. The sheet then rereads the
+atlas and the Atlas tab drops any open share image. The
 sheet owns the `AtlasModel`, so switching back keeps the atlas, and
-`AtlasModel.loadIfChanged(context:cellCount:)` rereads the cells only when the visited-cell
-count has changed (or the last read failed). A revisit or a newly geocoded label at the same
+`AtlasModel.loadIfChanged(context:cellCount:historyGeneration:)` rereads the cells only
+when the visited-cell count or the history generation has changed (or the last read failed). A revisit or a newly geocoded label at the same
 count reaches the atlas when the sheet is next opened. The atlas was an admin-mode prototype
 until it became the default for everyone.
 
@@ -703,6 +707,10 @@ rim glow. The first look, Dusk, is no longer offered there. Card thumbnails use 
   confirmation, cancellation and Merge. It uses view state only; the launch gate skips
   production storage, preferences and location services. The system file picker is not
   automated by this fixture.
+- **Atlas after an import:** `StatsSheetTabsTests` uses the Debug-only
+  `-atlas-replacement-fixture`: the production stats sheet over one fictional cell in memory,
+  with a stand-in Settings tab that swaps it for another town at the same count. The launch
+  gate skips production services; the fixture is excluded from Release builds.
 - **Hosted tests:** unit tests run inside `Fog-Of-Walk.app`, so `FogOfWalkApp.init` (real Core Data
   store, real `CLLocationManager`) runs first. A few tests touch `UserDefaults.standard`: the
   Wikidata migration flag and `showLandmarks`.

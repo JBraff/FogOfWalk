@@ -19,7 +19,6 @@ struct ContentView: View {
     /// The prompt the user dismissed. A different prompt (e.g. permission later revoked)
     /// still shows.
     @State private var dismissedPermissionPrompt: LocationService.PermissionPrompt?
-    @State private var showSettings = false
     /// The last recovery notice shown. Kept after dismissal clears `store.recoveryNotice`,
     /// so the alert's title and message don't change while it animates away.
     @State private var shownRecoveryNotice: StoreRecoveryNotice?
@@ -68,7 +67,7 @@ struct ContentView: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
                 }
                 Spacer()
-                StatsView(showStats: $showStats, showSettings: $showSettings)
+                StatsView(showStats: $showStats)
                     .padding(.bottom, 8)
             }
             .animation(.easeInOut, value: visiblePermissionPrompt)
@@ -91,9 +90,6 @@ struct ContentView: View {
         }
         .sheet(item: $selectedLandmark) { landmark in
             LandmarkDetailView(landmark: landmark)
-        }
-        .sheet(isPresented: $showSettings) {
-            SettingsView()
         }
         .onAppear {
             store.configure()

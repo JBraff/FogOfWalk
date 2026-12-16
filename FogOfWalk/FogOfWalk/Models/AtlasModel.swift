@@ -231,15 +231,18 @@ final class AtlasModel {
 
     var places: [AtlasPlace] { placesByLevel[level] ?? [] }
 
-    /// The visited-cell count the atlas was last read at.
-    @ObservationIgnored private var loadedCellCount: Int?
+    /// The visited-cell count and `ExplorationStore.historyGeneration` the atlas was last read at.
+    @ObservationIgnored private var loadedState: (cellCount: Int, historyGeneration: UInt64)?
 
-    /// Loads the atlas unless it was already read at `cellCount` cells. Coming back from a
-    /// share image or the classic screen re-runs the atlas's task, and rereading every cell
-    /// is only worth it when something was added. A failed read is tried again next time.
-    func loadIfChanged(context: NSManagedObjectContext, cellCount: Int) {
-        guard loadedCellCount != cellCount, load(context: context) else { return }
-        loadedCellCount = cellCount
+    /// Loads the atlas unless it was already read at `cellCount` cells and the same
+    /// `ExplorationStore.historyGeneration`. Coming back from a share image or another tab
+    /// re-runs the atlas's task, and rereading every cell is only worth it when something was
+    /// added or imported. A failed read is tried again next time.
+    func loadIfChanged(context: NSManagedObjectContext, cellCount: Int, historyGeneration: UInt64) {
+        guard loadedState?.cellCount != cellCount
+                || loadedState?.historyGeneration != historyGeneration,
+              load(context: context) else { return }
+        loadedState = (cellCount, historyGeneration)
     }
 
     /// Returns false, leaving the atlas as it was, when the cells could not be read.
