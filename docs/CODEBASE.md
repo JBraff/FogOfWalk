@@ -692,7 +692,9 @@ rim glow. The first look, Dusk, is no longer offered either. Card thumbnails use
   keeping a known country when the answer has none. It runs after walked cells and the
   backfill, one area at a time in area order, at most one request every 2 s (Apple allows
   about 50 a minute), and stores the last area done (`localityRelabel.cursor`) so later
-  launches carry on; a failed lookup ends it for that launch. `localityRelabel.done` marks
+  launches carry on. A failed lookup pauses it for an hour, then retries that area, doubling
+  the wait after each further failure up to 8 hours; an area Apple has no name for counts as
+  done. `localityRelabel.done` marks
   it finished. A backup Replace, or a Merge that adds cells, clears both, since the file's
   labels may predate it. `relabelStatus` (waiting, running, paused after a failed lookup, or
   done, with areas done of the total across launches) shows as Settings → Places → Relabel
