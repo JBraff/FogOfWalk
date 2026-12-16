@@ -145,9 +145,9 @@ app bundle.
 ## 5. Regenerating `atlas_borders.bin`
 
 `FogOfWalk/FogOfWalk/atlas_borders.bin` (~1.6 MB, git-tracked, shipped through the synchronized
-root group) holds the country and US state outlines the Atlas share images are framed to and
-outline. It is made from Natural Earth's 1:10m GeoJSON, which is in the public domain. If it is
-missing, the share images fall back to their minimum frames without outlines.
+root group) holds the country and US state outlines the Atlas share images are framed to. It is
+made from Natural Earth's 1:10m GeoJSON, which is in the public domain. If it is missing, the
+share images fall back to their minimum frames.
 
 ```bash
 mkdir -p /tmp/natural-earth

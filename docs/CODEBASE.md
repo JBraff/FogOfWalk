@@ -622,12 +622,13 @@ simplified coasts can miss a harbour, a tie going to the first in the file). The
 holds the rings walked in and the border's main ring when it is within 500 km
 (`AtlasBorder.frame(around:)`), so Monaco fills the image, a state walked in one town shows
 all of itself, Corsica is shown with mainland France, and Hawaii is not shown with the lower
-48. The outline is drawn as a thin light line over the fog. Outlines under 10 km across
-(`smallestOutlinedMeters`) frame the image but are not drawn: Natural Earth draws Monaco
-nearly twice its size. Without a border, as for a city, the frame never shows less ground than
-`minimumMeters(for:)`. The bundled outlines load once, on the first state or country image
-(about a tenth of a second in a simulator debug build). When cells project smaller than half a point (`regionalCellSize`), clearings get a
-larger floor and a halo so each visited town glows. The image is written as a JPEG to the
+48. The border only frames the image and is not drawn: a drawn line showed how far the
+clearings of a place spill over its border (walks are grouped by reverse-geocoded place, not
+by the outline), and Natural Earth draws Monaco nearly twice its size. Without a border, as
+for a city, the frame never shows less ground than `minimumMeters(for:)`. The bundled
+outlines load once, on the first state or country image (about a tenth of a second in a
+simulator debug build). When cells project smaller than half a point (`regionalCellSize`),
+clearings get a larger floor and a halo so each visited town glows. The image is written as a JPEG to the
 temporary directory for `ShareLink`. All of this runs on the main actor, so a place with
 tens of thousands of cells holds the screen while its image is drawn. The image is a
 `ZoomableImageView` (a `UIScrollView`): pinch or double-tap to zoom up to 4×, drag to pan; a
