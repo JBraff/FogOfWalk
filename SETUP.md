@@ -141,3 +141,20 @@ python3 scripts/make_landmarks_db.py --input scripts/landmarks_10.json --output 
 
 After regenerating, copy the result to `FogOfWalk/FogOfWalk/landmarks.sqlite` so it ships in the
 app bundle.
+
+## 5. Regenerating `atlas_borders.bin`
+
+`FogOfWalk/FogOfWalk/atlas_borders.bin` (~1.6 MB, git-tracked, shipped through the synchronized
+root group) holds the country and US state outlines the Atlas share images are framed to and
+outline. It is made from Natural Earth's 1:10m GeoJSON, which is in the public domain. If it is
+missing, the share images fall back to their minimum frames without outlines.
+
+```bash
+mkdir -p /tmp/natural-earth
+for name in ne_10m_admin_0_countries ne_10m_admin_1_states_provinces; do
+  curl -fL -o "/tmp/natural-earth/$name.geojson" \
+    "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/$name.geojson"
+done
+python3 scripts/make_atlas_borders.py --countries /tmp/natural-earth/ne_10m_admin_0_countries.geojson \
+  --states /tmp/natural-earth/ne_10m_admin_1_states_provinces.geojson
+```

@@ -112,6 +112,23 @@ final class AtlasShareCardTests: XCTestCase {
         XCTAssertGreaterThan(fogged.b, fogged.r, "Dusk fog is blue-grey")
     }
 
+    func testTheBorderIsDrawnOverTheFog() throws {
+        let black = UIGraphicsImageRenderer(size: AtlasShareCard.size).image { context in
+            UIColor.black.setFill()
+            context.fill(CGRect(origin: .zero, size: AtlasShareCard.size))
+        }
+        let caption = AtlasShareCaption(kicker: "STATE", title: "Springfield", stats: "1 area", detail: "")
+        let ring = [CGPoint(x: 100, y: 100), CGPoint(x: 400, y: 100), CGPoint(x: 400, y: 400), CGPoint(x: 100, y: 400)]
+        let image = AtlasShareCard.render(map: black, cellPoints: [], cellSize: 0, outline: [ring],
+                                          caption: caption, style: .satellite)
+        let pixels = try XCTUnwrap(image.cgImage)
+        let scale = AtlasShareCard.scale
+        let line = pixelColor(at: CGPoint(x: 250 * scale, y: 100 * scale), in: pixels)
+        let inside = pixelColor(at: CGPoint(x: 250 * scale, y: 250 * scale), in: pixels)
+        XCTAssertGreaterThan(line.r, 140, "The border shows as a light line")
+        XCTAssertLessThan(inside.r, 40, "Inside the border stays under the fog")
+    }
+
     func testALookCanShowADifferentMapInTheClearings() throws {
         func map(_ color: UIColor) -> UIImage {
             UIGraphicsImageRenderer(size: AtlasShareCard.size).image { context in

@@ -139,8 +139,8 @@ enum AtlasShareCard {
     static let contentBottom = 0.74
 
     /// Smallest ground width a share image shows, so a state card reads as a state even
-    /// when one town in it was visited. Borders are not drawn, so this is only a guess at
-    /// a useful frame.
+    /// when one town in it was visited. Used for a state or country only when its border
+    /// is not found; a found border sets the frame instead.
     static func minimumMeters(for level: AtlasLevel) -> Double {
         switch level {
         case .cities:    3_000
@@ -149,12 +149,15 @@ enum AtlasShareCard {
         }
     }
 
-    /// The 4:5 map rectangle to photograph for a place with these cells.
-    static func mapRect(for cells: [CellID], level: AtlasLevel) -> MKMapRect {
-        let box = AtlasGeometry.boundingMapRect(of: AtlasGeometry.mapPoints(for: cells))
+    /// The 4:5 map rectangle to photograph for a place with these cells. With the place's
+    /// border, it holds the part of the border walked in (`AtlasBorder.frame(around:)`), so
+    /// Monaco fills the image and a state shows all of itself, however little was walked.
+    static func mapRect(for cells: [CellID], level: AtlasLevel, border: AtlasBorder? = nil) -> MKMapRect {
+        var box = AtlasGeometry.boundingMapRect(of: AtlasGeometry.mapPoints(for: cells))
         guard !box.isNull else { return .world }
+        if let border { box = border.frame(around: box) }
         let latitude = MKMapPoint(x: 0, y: box.midY).coordinate.latitude
-        let minimum = minimumMeters(for: level) * MKMapPointsPerMeterAtLatitude(latitude)
+        let minimum = minimumMeters(for: border == nil ? level : .cities) * MKMapPointsPerMeterAtLatitude(latitude)
         let padding = 1.24
         let contentAspect = Double(size.width) / (Double(size.height) * (contentBottom - contentTop))
         let aspect = Double(size.height / size.width)
@@ -175,7 +178,8 @@ enum AtlasShareCard {
     /// cells, longer for a very large place.
     static func image(for place: AtlasPlace, cells: [CellID],
                       style: AtlasShareStyle = .dusk) async throws -> UIImage {
-        let rect = mapRect(for: cells, level: place.level)
+        let border = AtlasBorders.border(around: cells, level: place.level)
+        let rect = mapRect(for: cells, level: place.level, border: border)
         let snapshot = try await snapshot(of: rect, map: style.foggedMap)
         let other = style.clearedMap == style.foggedMap
             ? nil : try await self.snapshot(of: rect, map: style.clearedMap).image
@@ -189,9 +193,16 @@ enum AtlasShareCard {
             let a = snapshot.point(for: bounds.min), b = snapshot.point(for: bounds.max)
             cellSize = max(abs(b.x - a.x), abs(b.y - a.y))
         }
+        // Rings wholly outside the image are left out.
+        var outline: [[CGPoint]] = []
+        if let border, border.isOutlined {
+            for (ring, box) in zip(border.rings, border.ringBoxes) where box.intersects(rect) {
+                outline.append(ring.map { snapshot.point(for: $0.coordinate) })
+            }
+        }
         return render(map: adjusted(snapshot.image, saturation: style.foggedSaturation), clearedMap: cleared,
                       cellPoints: cells.map { snapshot.point(for: GridMath.center(for: $0)) },
-                      cellSize: cellSize, caption: caption(for: place), style: style)
+                      cellSize: cellSize, outline: outline, caption: caption(for: place), style: style)
     }
 
     private static func snapshot(of rect: MKMapRect, map: AtlasShareStyle.Map) async throws -> MKMapSnapshotter.Snapshot {
@@ -237,8 +248,10 @@ enum AtlasShareCard {
     ///   - clearedMap: a different picture of the same ground to show in the clearings.
     ///   - cellPoints: centres of the place's cells in the image's points.
     ///   - cellSize: side of one cell in the image's points.
+    ///   - outline: the place's border as closed rings in the image's points, drawn over the fog.
     static func render(map: UIImage?, clearedMap: UIImage? = nil, cellPoints: [CGPoint], cellSize: CGFloat,
-                       caption: AtlasShareCaption, style: AtlasShareStyle = .dusk) -> UIImage {
+                       outline: [[CGPoint]] = [], caption: AtlasShareCaption,
+                       style: AtlasShareStyle = .dusk) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
         format.opaque = true
@@ -262,6 +275,7 @@ enum AtlasShareCard {
                 context.endTransparencyLayer()
             }
             drawFog(over: cellPoints, cellSize: cellSize, in: bounds, context: context, style: style)
+            draw(outline, context: context)
             draw(caption, in: bounds, context: context)
         }
     }
@@ -423,6 +437,28 @@ enum AtlasShareCard {
                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage()
         }
     }()
+
+    // MARK: Outline
+
+    static let outlineColor = UIColor(white: 1, alpha: 0.7)
+    static let outlineWidth: CGFloat = 1.25
+
+    /// A thin light line with a soft dark edge, so it shows over sea, land and satellite.
+    private static func draw(_ outline: [[CGPoint]], context: CGContext) {
+        guard !outline.isEmpty else { return }
+        context.saveGState()
+        defer { context.restoreGState() }
+        for ring in outline where ring.count > 1 {
+            context.move(to: ring[0])
+            ring.dropFirst().forEach { context.addLine(to: $0) }
+            context.closePath()
+        }
+        context.setLineJoin(.round)
+        context.setLineWidth(outlineWidth)
+        context.setStrokeColor(outlineColor.cgColor)
+        context.setShadow(offset: .zero, blur: 3, color: UIColor(white: 0, alpha: 0.6).cgColor)
+        context.strokePath()
+    }
 
     // MARK: Caption
 
