@@ -45,7 +45,7 @@ enum AtlasPalette {
         isDark ? UIColor(red: 0.788, green: 0.800, blue: 0.827, alpha: 1) : .white   // #C9CCD3
     }
 
-    /// The atlas's highlight: the chosen tab and the sorting count.
+    /// The atlas's highlight: the chosen tab.
     static let accent = UIColor { traits in
         traits.userInterfaceStyle == .dark
             ? UIColor(red: 1, green: 0.839, blue: 0.039, alpha: 1)       // #FFD60A
