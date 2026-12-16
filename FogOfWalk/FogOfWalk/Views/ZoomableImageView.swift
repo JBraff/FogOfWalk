@@ -2,9 +2,10 @@ import SwiftUI
 import UIKit
 
 /// An image fitted to the view that pinches to zoom and pans while zoomed. Double-tap zooms in
-/// or back out; a single tap zooms back out, or calls `onTapAtFit` when not zoomed.
+/// or back out; a single tap zooms back out, or calls `onTapAtFit` when not zoomed. With no
+/// image it shows nothing and ignores touches, so it can be in place before the image is made.
 struct ZoomableImageView: UIViewRepresentable {
-    let image: UIImage
+    let image: UIImage?
     let accessibilityLabel: String
     var onTapAtFit: () -> Void
 
@@ -16,6 +17,7 @@ struct ZoomableImageView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: ZoomingImageScrollView, context: Context) {
+        view.image = image
         view.onTapAtFit = onTapAtFit
     }
 }
@@ -31,7 +33,20 @@ final class ZoomingImageScrollView: UIScrollView, UIScrollViewDelegate {
 
     var isZoomed: Bool { zoomScale > minimumZoomScale + 0.01 }
 
-    init(image: UIImage) {
+    /// Setting a different image zooms back out and fits it.
+    var image: UIImage? {
+        get { imageView.image }
+        set {
+            guard newValue !== imageView.image else { return }
+            imageView.image = newValue
+            zoomScale = minimumZoomScale
+            fittedBoundsSize = .zero
+            setNeedsLayout()
+            updateImagePresence()
+        }
+    }
+
+    init(image: UIImage?) {
         imageView = UIImageView(image: image)
         super.init(frame: .zero)
         delegate = self
@@ -42,10 +57,10 @@ final class ZoomingImageScrollView: UIScrollView, UIScrollViewDelegate {
         contentInsetAdjustmentBehavior = .never
         decelerationRate = .fast
         backgroundColor = .clear
-        imageView.isAccessibilityElement = true
         imageView.accessibilityTraits = .image
         imageView.accessibilityIdentifier = "atlasFullScreenImage"
         addSubview(imageView)
+        updateImagePresence()
         updateAccessibilityValue()
 
         let doubleTap = UITapGestureRecognizer(target: self, action: #selector(doubleTapped(_:)))
@@ -89,6 +104,11 @@ final class ZoomingImageScrollView: UIScrollView, UIScrollViewDelegate {
         let horizontal = max(0, (bounds.width - contentSize.width) / 2)
         let vertical = max(0, (bounds.height - contentSize.height) / 2)
         contentInset = UIEdgeInsets(top: vertical, left: horizontal, bottom: vertical, right: horizontal)
+    }
+
+    private func updateImagePresence() {
+        imageView.isAccessibilityElement = imageView.image != nil
+        isUserInteractionEnabled = imageView.image != nil
     }
 
     private func updateAccessibilityValue() {
