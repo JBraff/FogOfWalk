@@ -181,7 +181,7 @@ final class AtlasShareCardTests: XCTestCase {
         XCTAssertGreaterThan(pixelColor(at: centre, in: pixels).r, 245, "The map shows through an explored cell")
         let corner = pixelColor(at: CGPoint(x: 2, y: 2), in: pixels)
         XCTAssertLessThan(corner.r, 120, "Unvisited ground stays under dark fog")
-        XCTAssertGreaterThan(corner.b, corner.r, "Dusk fog is blue-grey")
+        XCTAssertGreaterThan(corner.b, corner.r, "The Labels fog is dark blue")
     }
 
     func testFootprintLayoutCentresThePlaceInItsMapRect() throws {

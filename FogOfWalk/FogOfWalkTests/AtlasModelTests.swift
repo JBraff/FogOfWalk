@@ -40,12 +40,15 @@ final class AtlasModelTests: XCTestCase {
 
     // MARK: - Counts
 
-    func testTotalsCountAreasAndDays() async {
+    /// Days walked in the one city the cells make.
+    private func days(_ cells: [AtlasCell]) -> Int? {
+        Atlas(cells: cells).places(.cities).first?.days
+    }
+
+    func testEachFirstAndLatestVisitDayCountsOnce() async {
         await MainActor.run {
-            let atlas = Atlas(cells: [cell(0, first: now), cell(1, first: daysAgo(10), last: daysAgo(3)),
-                                      cell(2, first: daysAgo(40), days: 0)])
-            XCTAssertEqual(atlas.total.areas, 3)
-            XCTAssertEqual(atlas.total.days, 4, "Each first and latest visit day counts once")
+            XCTAssertEqual(days([cell(0, first: now), cell(1, first: daysAgo(10), last: daysAgo(3)),
+                                 cell(2, first: daysAgo(40), days: 0)]), 4)
         }
     }
 
@@ -60,13 +63,12 @@ final class AtlasModelTests: XCTestCase {
             XCTAssertEqual(atlas.places(.countries).first?.days, 2)
 
             let drive = Atlas(cells: (0..<500).map { cell(Int32($0), first: now) })
-            XCTAssertEqual(drive.total.days, 1, "A drive across a large city is one day")
+            XCTAssertEqual(drive.places(.cities).first?.days, 1, "A drive across a large city is one day")
 
-            let newStreets = Atlas(cells: [cell(0, first: daysAgo(3)), cell(1, first: daysAgo(1))])
-            XCTAssertEqual(newStreets.total.days, 2, "Different streets on different days are different days")
-
-            let home = Atlas(cells: [cell(0, first: daysAgo(30), last: now, days: 12)])
-            XCTAssertEqual(home.total.days, 12, "A place has at least its most-walked area's days")
+            XCTAssertEqual(days([cell(0, first: daysAgo(3)), cell(1, first: daysAgo(1))]), 2,
+                           "Different streets on different days are different days")
+            XCTAssertEqual(days([cell(0, first: daysAgo(30), last: now, days: 12)]), 12,
+                           "A place has at least its most-walked area's days")
         }
     }
 
@@ -78,8 +80,8 @@ final class AtlasModelTests: XCTestCase {
             XCTAssertEqual(equator, 0.0025, accuracy: 0.00001)
             XCTAssertEqual(north, 0.00125, accuracy: 0.00001)
 
-            let total = Atlas(cells: [cell(0, 0, first: now), cell(1, 0, first: daysAgo(40))]).total
-            XCTAssertEqual(total.squareKilometers, 0.005, accuracy: 0.00001)
+            let place = Atlas(cells: [cell(0, 0, first: now), cell(1, 0, first: daysAgo(40))]).places(.cities).first
+            XCTAssertEqual(place?.squareKilometers ?? 0, 0.005, accuracy: 0.00001)
         }
     }
 
@@ -115,7 +117,6 @@ final class AtlasModelTests: XCTestCase {
             XCTAssertEqual(portland.map { atlas.cellIDs(of: $0) }, [CellID(x: 0, y: 0), CellID(x: 1, y: 0)])
             XCTAssertEqual(portland?.cityCount, 0)
 
-            XCTAssertEqual(atlas.total.areas, 6, "An unresolved cell still counts in the total")
         }
     }
 
@@ -209,8 +210,6 @@ final class AtlasModelTests: XCTestCase {
             XCTAssertEqual(Set(model.atlas.places(.cities).map(\.name)), ["Oakland", "Berkeley", "Toronto", "Perth"],
                            "The geocoder's Unknown label is not a city")
             XCTAssertEqual(model.atlas.places(.countries).first { $0.name == "Australia" }?.stateCount, 0)
-            XCTAssertEqual(model.total.areas, 5)
-            XCTAssertEqual(model.total.days, 7)
             XCTAssertEqual(model.placesByLevel[.cities]?.count, 4)
 
             model.level = .states
@@ -237,10 +236,10 @@ final class AtlasModelTests: XCTestCase {
 
             let model = AtlasModel()
             model.load(context: context)
-            XCTAssertEqual(model.sort, .discovered)
-            XCTAssertEqual(model.places.map(\.name), ["Alder", "Birch"])
-            model.sort = .popular
+            XCTAssertEqual(model.sort, .popular)
             XCTAssertEqual(model.places.map(\.name), ["Birch", "Alder"])
+            model.sort = .discovered
+            XCTAssertEqual(model.places.map(\.name), ["Alder", "Birch"])
         }
     }
 }

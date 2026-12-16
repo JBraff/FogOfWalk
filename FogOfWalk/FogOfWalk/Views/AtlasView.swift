@@ -15,11 +15,7 @@ struct AtlasView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                summaryCards
-                Text(Self.summaryCaption(sort: model.sort))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-
+                sortPicker
                 levelTabs
                 placeCards
             }
@@ -35,34 +31,18 @@ struct AtlasView: View {
         }
     }
 
-    // MARK: - Summary
+    // MARK: - Sort
 
-    private var summaryCards: some View {
-        HStack(spacing: 10) {
-            SummaryCard(label: "DISCOVERED", value: model.total.areas.formatted(),
-                        unit: "\(Self.areaNoun(model.total.areas)) · "
-                            + AtlasFormat.squareKilometers(model.total.squareKilometers),
-                        isSelected: model.sort == .discovered) { model.sort = .discovered }
-            SummaryCard(label: "POPULAR", value: model.total.days.formatted(),
-                        unit: "\(Self.dayNoun(model.total.days)) out walking",
-                        isSelected: model.sort == .popular) { model.sort = .popular }
+    private var sortPicker: some View {
+        Picker("Sort by", selection: Bindable(model).sort) {
+            Text("Most popular").tag(AtlasSort.popular)
+            Text("Most discovered").tag(AtlasSort.discovered)
         }
+        .pickerStyle(.segmented)
     }
 
     static func areaNoun(_ count: Int) -> String {
         count == 1 ? "area" : "areas"
-    }
-
-    static func dayNoun(_ count: Int) -> String {
-        count == 1 ? "day" : "days"
-    }
-
-    /// The line under the summary cards.
-    static func summaryCaption(sort: AtlasSort) -> String {
-        switch sort {
-        case .discovered: "All time · sorted by most discovered"
-        case .popular:    "All time · sorted by most popular: the days you were there"
-        }
     }
 
     // MARK: - Levels
@@ -111,41 +91,6 @@ struct AtlasView: View {
                 }
             }
         }
-    }
-}
-
-// MARK: - SummaryCard
-
-private struct SummaryCard: View {
-    let label: String
-    let value: String
-    let unit: String
-    let isSelected: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(label)
-                    .font(.caption2.weight(.bold))
-                    .kerning(1.2)
-                Text(value)
-                    .font(.system(size: 32, weight: .heavy, design: .rounded))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                Text(unit)
-                    .font(.footnote)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .foregroundStyle(isSelected ? Color(.systemBackground) : Color.primary)
-            .background(isSelected ? Color.primary : Color(.secondarySystemBackground),
-                        in: RoundedRectangle(cornerRadius: 16))
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -210,12 +155,8 @@ private struct PlaceCard: View {
         }
     }
 
-    /// Both counts, with the one the cards are sorted by in the accent colour.
     private var counts: Text {
         let areas = Text(place.areaCount.formatted()).fontWeight(.semibold)
-            .foregroundStyle(model.sort == .discovered ? Color(AtlasPalette.accent) : Color.secondary)
-        let days = Text(place.days.formatted()).fontWeight(.semibold)
-            .foregroundStyle(model.sort == .popular ? Color(AtlasPalette.accent) : Color.secondary)
-        return Text("\(areas) \(AtlasView.areaNoun(place.areaCount)) · \(days) \(AtlasView.dayNoun(place.days))")
+        return Text("\(areas) \(AtlasView.areaNoun(place.areaCount))")
     }
 }

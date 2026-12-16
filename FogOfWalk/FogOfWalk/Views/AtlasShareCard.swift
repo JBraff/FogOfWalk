@@ -202,19 +202,23 @@ enum AtlasShareCard {
             traits.userInterfaceStyle = map == .dark ? .dark : .light
             traits.displayScale = scale
         }
+        options.preferredConfiguration = mapConfiguration(for: map)
+        return try await MKMapSnapshotter(options: options).start()
+    }
+
+    static func mapConfiguration(for map: AtlasShareStyle.Map) -> MKMapConfiguration {
         switch map {
         case .light, .dark:
             let configuration = MKStandardMapConfiguration()
             configuration.pointOfInterestFilter = .excludingAll
-            options.preferredConfiguration = configuration
+            return configuration
         case .hybrid:
             let configuration = MKHybridMapConfiguration()
             configuration.pointOfInterestFilter = .excludingAll
-            options.preferredConfiguration = configuration
+            return configuration
         case .imagery:
-            options.preferredConfiguration = MKImageryMapConfiguration()
+            return MKImageryMapConfiguration()
         }
-        return try await MKMapSnapshotter(options: options).start()
     }
 
     private static let filterContext = CIContext()

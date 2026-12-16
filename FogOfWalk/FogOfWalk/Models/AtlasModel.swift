@@ -33,7 +33,7 @@ enum AtlasLevel: String, CaseIterable, Identifiable {
     }
 }
 
-/// Which count orders the place cards. Tapping a summary card chooses it.
+/// Which count orders the place cards, chosen above them.
 enum AtlasSort {
     /// Most areas uncovered.
     case discovered
@@ -104,14 +104,6 @@ enum AtlasFormat {
     }
 }
 
-/// Everything explored, including cells no place claims.
-struct AtlasTotal: Equatable {
-    var areas = 0
-    var squareKilometers = 0.0
-    /// Days walked anywhere (`AtlasDays`).
-    var days = 0
-}
-
 /// A city, state or country with its all-time facts.
 struct AtlasPlace: Identifiable {
     let level: AtlasLevel
@@ -139,8 +131,7 @@ struct AtlasPlace: Identifiable {
 ///
 /// States are the 50 US states and countries are resolved labels, as in the stats sheet. A
 /// city is a locality name within its state and country, so two cities that share a name
-/// stay apart. A cell without a label is left out of that level's places and still counts
-/// in the totals.
+/// stay apart. A cell without a label is left out of that level's places.
 struct Atlas {
     let cells: [AtlasCell]
     private let placesByLevel: [AtlasLevel: [AtlasPlace]]
@@ -210,17 +201,6 @@ struct Atlas {
         placesByLevel[level] ?? []
     }
 
-    var total: AtlasTotal {
-        var days = AtlasDays()
-        var total = cells.reduce(into: AtlasTotal()) { total, cell in
-            total.areas += 1
-            total.squareKilometers += cell.squareKilometers
-            days.add(cell)
-        }
-        total.days = days.count
-        return total
-    }
-
     /// The level's places, largest first by `sort`, then by the other count.
     func places(_ level: AtlasLevel, sortedBy sort: AtlasSort) -> [AtlasPlace] {
         places(level).sorted { a, b in
@@ -244,10 +224,9 @@ struct Atlas {
 @Observable
 final class AtlasModel {
     private(set) var atlas = Atlas()
-    private(set) var total = AtlasTotal()
     private(set) var placesByLevel: [AtlasLevel: [AtlasPlace]] = [:]
 
-    var sort: AtlasSort = .discovered { didSet { resort() } }
+    var sort: AtlasSort = .popular { didSet { resort() } }
     var level: AtlasLevel = .cities
 
     var places: [AtlasPlace] { placesByLevel[level] ?? [] }
@@ -277,7 +256,6 @@ final class AtlasModel {
                              locality: LocalityGeocoder.resolvedCountry(cell.locality), state: state,
                              country: LocalityGeocoder.resolvedCountry(cell.country))
         })
-        total = atlas.total
         resort()
     }
 

@@ -562,8 +562,7 @@ places lists and for share images, and its design is not final.
 
 `AtlasModel.load(context:)` reads every 50 m `VisitedCell` once into an `Atlas`, which groups
 them into cities, states (the 50 US states through `USState`) and countries (resolved
-labels). A cell without a label is left out of that level's places and still counts in the
-totals. It stores nothing new. Three rules differ from the stats lists, because a wrong
+labels). A cell without a label is left out of that level's places. It stores nothing new. Three rules differ from the stats lists, because a wrong
 grouping here draws a wrong map: a city is a locality name within its state and country, so
 two Portlands are two cards (cells still waiting for a state and country join the largest
 city of that name); the geocoder's "Unknown" locality is not a city; and a state label
@@ -573,19 +572,20 @@ and its **days**, the different days it was walked (`AtlasDays`). Nothing record
 directly, so it is estimated: every local day on which one of its cells was first or last
 walked counts once, and a place has at least as many days as its most-walked cell
 (`daysVisited`). A day spent only on streets already walked, and neither their first nor
-their latest visit, is missed. A drive across a large city counts one day. Areas are also
+their latest visit, is missed. A drive across a large city counts one day. The days only order the cards and
+are not shown, since they can undercount. Areas are also
 given in square kilometres (`GridMath.squareKilometers(of:)`: 0.0025 km² × cos(latitude)
 per cell, because the grid is uniform in degrees).
 
-`AtlasView` shows Discovered and Popular summary cards (tapping one sorts the places by
-areas or by days, the other breaking ties), Cities, States and Countries tabs, and
-a grid of place cards. `AtlasFootprint` draws each card's thumbnail from the place's cells
+`AtlasView` shows a sort picker (Most popular, the default, sorts by days; Most discovered
+by areas; the other breaks ties), Cities, States and Countries tabs, and a grid of place
+cards showing each place's areas. `AtlasFootprint` draws each card's thumbnail from the place's cells
 in their true relative positions, as white squares on plain fog. That plain thumbnail shows
-first. `AtlasFootprint.map(of:)` then photographs the light map over the same ground
-(`layout(of:).mapRect`) with `MKMapSnapshotter` as the card scrolls into view, keeps it in
-memory for the life of the app, and the card is redrawn with the map under the share
-image's Dusk fog, drawn by the same `AtlasShareCard.drawFog` so the clearings glow the same
-way. Offline, the plain thumbnail stays.
+first. `AtlasFootprint.map(of:)` then photographs the hybrid map (satellite with names)
+over the same ground (`layout(of:).mapRect`) with `MKMapSnapshotter` as the card scrolls into
+view, keeps it in memory for the life of the app, and the card is redrawn in the share
+image's Labels look (`AtlasFootprint.style`), drawn by the same `AtlasShareCard.drawFog` so
+the clearings and their rim glow the same way. Offline, the plain thumbnail stays.
 
 Tapping a card opens `AtlasShareView`. `AtlasShareCard.image(for:cells:)` photographs the
 light map with `MKMapSnapshotter` (it needs the network) and `render` draws over it: dark
@@ -606,7 +606,7 @@ Night (the night map under fog, satellite in the clearings), Vivid (near-black f
 colour in the clearings) and Color (black and white under the fog, colour where explored).
 A look names the map under the fog, the map in the clearings (a second snapshot when they
 differ), each one's colour strength (`adjusted`, Core Image), the fog colour and an optional
-rim glow. The first look, Dusk, is no longer offered there; card thumbnails still use it.
+rim glow. The first look, Dusk, is no longer offered there. Card thumbnails use Labels.
 
 ## Implementation details
 
