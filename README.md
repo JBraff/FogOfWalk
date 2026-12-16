@@ -49,6 +49,7 @@ xcodebuild \
   -project FogOfWalk/FogOfWalk.xcodeproj \
   -scheme FogOfWalk \
   -destination 'platform=iOS Simulator,id=<your-simulator-id>' \
+  -parallel-testing-worker-count 2 \
   test
 ```
 

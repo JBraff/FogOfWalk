@@ -55,6 +55,7 @@ xcodebuild \
   -project FogOfWalk/FogOfWalk.xcodeproj \
   -scheme FogOfWalk \
   -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
+  -parallel-testing-worker-count 2 \
   test
 ```
 
