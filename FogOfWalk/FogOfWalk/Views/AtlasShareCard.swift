@@ -107,8 +107,15 @@ enum AtlasShareStyle: String, CaseIterable, Identifiable {
 enum AtlasShareCard {
     /// 4:5, drawn at `scale` to 1080 × 1350 pixels.
     static let size = CGSize(width: 540, height: 675)
+    /// 2:3, 1080 × 1620 pixels, for a place about as tall as it is wide, such as France.
+    static let uprightSize = CGSize(width: 540, height: 810)
     /// 9:16, 1080 × 1920 pixels, for a place much taller than wide, such as New Jersey.
     static let tallSize = CGSize(width: 540, height: 960)
+    /// 16:9, 1920 × 1080 pixels, for a place much wider than tall, such as Pennsylvania. Its
+    /// caption is a shorter band that also holds the wordmark, so the place gets the height.
+    static let wideSize = CGSize(width: 960, height: 540)
+    /// The shapes an image can take, the most usual first: it wins a tie.
+    static let sizes = [size, uprightSize, tallSize, wideSize]
     static let scale: CGFloat = 2
 
     // MARK: Caption
@@ -140,18 +147,39 @@ enum AtlasShareCard {
     static let contentTop = 0.08
     static let contentBottom = 0.74
 
+    /// Height in points of a wide image's caption band, which also holds the wordmark, so the
+    /// place can reach the top.
+    static let wideCaptionHeight = 104.0
+
+    static func isWide(_ size: CGSize) -> Bool { size.width > size.height }
+
     /// The same band in an image of `size`: the wordmark and caption keep their heights in
-    /// points, so a tall image gives the place the extra height.
+    /// points, so a taller image gives the place the extra height.
     static func contentBand(for size: CGSize) -> (top: Double, bottom: Double) {
         let height = Double(size.height), portrait = Double(self.size.height)
+        if isWide(size) { return (0, 1 - wideCaptionHeight / height) }
         return (contentTop * portrait / height, 1 - (1 - contentBottom) * portrait / height)
     }
 
-    /// A place, or a walk, whose framed ground is narrower than this, width over height, gets
-    /// a 9:16 image instead of 4:5. Below about 0.95 a tall image would waste a little less
-    /// fog, but the common 4:5 is kept unless the place is clearly tall; square-ish places
-    /// such as France stay 4:5.
-    static let tallBelowAspect = 0.8
+    /// Width over height of the content band of an image of `size`.
+    static func contentAspect(for size: CGSize) -> Double {
+        let band = contentBand(for: size)
+        return Double(size.width) / (Double(size.height) * (band.bottom - band.top))
+    }
+
+    /// The share of an image of `size` that ground of this shape, width over height, covers
+    /// when fitted into the image's content band.
+    static func coverage(groundAspect: Double, size: CGSize) -> Double {
+        let band = contentBand(for: size)
+        let content = contentAspect(for: size)
+        return (band.bottom - band.top) * min(groundAspect / content, content / groundAspect)
+    }
+
+    /// The shape the ground covers most of: 9:16 for New Jersey, 2:3 for France, 4:5 for New
+    /// York and 16:9 for Pennsylvania. A long walk in a city takes a shape the same way.
+    static func size(forGroundAspect aspect: Double) -> CGSize {
+        sizes.max { coverage(groundAspect: aspect, size: $0) < coverage(groundAspect: aspect, size: $1) } ?? size
+    }
 
     /// Smallest ground width a share image shows, so a state card reads as a state even
     /// when one town in it was visited. Used for a state or country only when its border
@@ -176,8 +204,8 @@ enum AtlasShareCard {
         frame(for: cells, level: level, border: border).rect
     }
 
-    /// The 4:5 or 9:16 map rectangle to photograph for a place with these cells, and the size
-    /// of the image to draw it at. With the place's border, it holds the part of the border
+    /// The map rectangle to photograph for a place with these cells, and the size of the image
+    /// to draw it at (`size(forGroundAspect:)`). With the place's border, it holds the part of the border
     /// walked in (`AtlasBorder.frame(around:)`), so a state shows all of itself, however
     /// little was walked. A border too small to frame by, such as Monaco's, is framed like a
     /// city, so the ground walked fills the image.
@@ -191,12 +219,11 @@ enum AtlasShareCard {
         let minimum = minimumMeters(for: border == nil ? level : .cities) * MKMapPointsPerMeterAtLatitude(latitude)
         let padding = framedByBorder ? borderPadding : walkPadding
         let ground = MKMapSize(width: max(box.width, minimum) * padding, height: max(box.height, minimum) * padding)
-        let size = ground.width / ground.height < tallBelowAspect ? tallSize : self.size
+        let size = Self.size(forGroundAspect: ground.width / ground.height)
         let band = contentBand(for: size)
-        let contentAspect = Double(size.width) / (Double(size.height) * (band.bottom - band.top))
         let aspect = Double(size.height / size.width)
         let world = MKMapSize.world
-        let width = min(max(ground.width, ground.height * contentAspect), world.height / aspect)
+        let width = min(max(ground.width, ground.height * contentAspect(for: size)), world.width, world.height / aspect)
         let height = width * aspect
         let y = box.midY - height * (band.top + band.bottom) / 2
         return (MKMapRect(x: box.midX - width / 2, y: min(max(y, 0), world.height - height),
@@ -274,7 +301,7 @@ enum AtlasShareCard {
     ///   - clearedMap: a different picture of the same ground to show in the clearings.
     ///   - cellPoints: centres of the place's cells in the image's points.
     ///   - cellSize: side of one cell in the image's points.
-    ///   - size: `size` or `tallSize`, matching the map.
+    ///   - size: one of `sizes`, matching the map.
     static func render(map: UIImage?, clearedMap: UIImage? = nil, cellPoints: [CGPoint], cellSize: CGFloat,
                        caption: AtlasShareCaption, style: AtlasShareStyle = .dusk,
                        size: CGSize = size) -> UIImage {
@@ -470,9 +497,13 @@ enum AtlasShareCard {
 
     // MARK: Caption
 
+    /// The caption along the bottom: stacked under a wordmark at the top in a portrait image,
+    /// and in a wide image a shorter band with the name on the left and the numbers and the
+    /// wordmark on the right.
     private static func draw(_ caption: AtlasShareCaption, in bounds: CGRect, context: CGContext) {
+        let wide = isWide(bounds.size)
         // A scrim under the text, fading up into the fog.
-        let scrimHeight: CGFloat = 210
+        let scrimHeight: CGFloat = wide ? 150 : 210
         let scrim = { (alpha: CGFloat) in UIColor(red: 8 / 255, green: 10 / 255, blue: 18 / 255, alpha: alpha).cgColor }
         if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
                                      colors: [scrim(0), scrim(0.72), scrim(0.92)] as CFArray,
@@ -492,26 +523,40 @@ enum AtlasShareCard {
             let x = trailing ? bounds.maxX - left - string.size().width : left
             string.draw(at: CGPoint(x: x, y: baseline - font.ascender))
         }
+        /// Cut short with an ellipsis where it would not fit `maxWidth`.
+        func draw(_ string: NSAttributedString, font: UIFont, baseline: CGFloat, maxWidth: CGFloat) {
+            let truncated = NSMutableAttributedString(attributedString: string)
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.lineBreakMode = .byTruncatingTail
+            truncated.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: truncated.length))
+            truncated.draw(with: CGRect(x: left, y: baseline - font.ascender, width: max(0, maxWidth), height: font.lineHeight),
+                           options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
+        }
 
         let kickerFont = UIFont.systemFont(ofSize: 13, weight: .bold)
-        draw(text(caption.kicker, font: kickerFont, alpha: 0.75, kern: 2.5), font: kickerFont,
-             baseline: bounds.maxY - 134)
+        let kicker = text(caption.kicker, font: kickerFont, alpha: 0.75, kern: 2.5)
+        let statsFont = UIFont.systemFont(ofSize: 20, weight: .semibold)
+        let stats = text(caption.stats, font: statsFont)
+        let detailFont = UIFont.systemFont(ofSize: 15, weight: .medium)
+        let detail = text(caption.detail, font: detailFont, alpha: 0.75)
+        let markFont = UIFont.systemFont(ofSize: 12, weight: .bold)
+        let mark = text("FOG OF WALK", font: markFont, alpha: 0.9)
+        // The numbers sit beside the name in a wide image, which leaves it the rest of the width.
+        let titleWidth = wide ? width - max(stats.size().width, detail.size().width) - 24 : width
 
-        // A long name shrinks to fit the width.
+        draw(kicker, font: kickerFont, baseline: bounds.maxY - (wide ? 80 : 134))
+
+        // A long name shrinks to fit the width, and past that is cut short.
         var titleFont = UIFont.systemFont(ofSize: 48, weight: .heavy)
-        while titleFont.pointSize > 22, text(caption.title, font: titleFont).size().width > width {
+        while titleFont.pointSize > 22, text(caption.title, font: titleFont).size().width > titleWidth {
             titleFont = UIFont.systemFont(ofSize: titleFont.pointSize - 2, weight: .heavy)
         }
-        draw(text(caption.title, font: titleFont), font: titleFont, baseline: bounds.maxY - 86)
+        draw(text(caption.title, font: titleFont), font: titleFont, baseline: bounds.maxY - (wide ? 32 : 86),
+             maxWidth: titleWidth)
 
-        let statsFont = UIFont.systemFont(ofSize: 20, weight: .semibold)
-        draw(text(caption.stats, font: statsFont), font: statsFont, baseline: bounds.maxY - 55)
-
-        let detailFont = UIFont.systemFont(ofSize: 15, weight: .medium)
-        draw(text(caption.detail, font: detailFont, alpha: 0.75), font: detailFont, baseline: bounds.maxY - 31)
-
-        let markFont = UIFont.systemFont(ofSize: 12, weight: .bold)
-        draw(text("FOG OF WALK", font: markFont, alpha: 0.9), font: markFont, baseline: 38, trailing: true)
+        draw(stats, font: statsFont, baseline: bounds.maxY - 55, trailing: wide)
+        draw(detail, font: detailFont, baseline: bounds.maxY - 31, trailing: wide)
+        draw(mark, font: markFont, baseline: wide ? bounds.maxY - 80 : 38, trailing: true)
     }
 
     // MARK: File
