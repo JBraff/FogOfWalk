@@ -615,7 +615,11 @@ other's. `AtlasShareCard.image(for:cells:)` photographs the
 light map with `MKMapSnapshotter` (it needs the network) and `render` draws over it: dark
 translucent Dusk fog with a cloud texture, a clearing per visited cell, and a caption with
 the place's name, areas, square kilometres, state and city counts and first-visit month.
-The image is 4:5 at 1080 × 1350 pixels. `mapRect(for:level:border:)` fits the place's cells
+The image is 4:5 at 1080 × 1350 pixels, or 9:16 at 1080 × 1920 (`tallSize`) when the framed
+ground is narrower than 0.8 of its height (`tallBelowAspect`), as for New Jersey; the
+wordmark and caption keep their heights, so the tall image gives the place the extra room
+(`contentBand(for:)`). A long walk in a city can go tall the same way.
+`frame(for:level:border:)` returns the size with the map rectangle, and fits the place's cells
 between the wordmark and the caption. For a state or country, `AtlasBorders.border(around:level:)`
 finds the outline holding most of a sample of its cells (or the nearest within 20 km, as the
 simplified coasts can miss a harbour, a tie going to the first in the file). The frame also
@@ -635,7 +639,10 @@ When cells project smaller than half a point (`regionalCellSize`),
 clearings get a larger floor and a halo so each visited town glows. The image is written as a JPEG to the
 temporary directory for `ShareLink`. All of this runs on the main actor, so a place with
 tens of thousands of cells holds the screen while its image is drawn. The image is a
-`ZoomableImageView` (a `UIScrollView`): pinch or double-tap to zoom up to 4×, drag to pan; a
+`ZoomableImageView` (a `UIScrollView`), fitted in portrait with room clear above and below
+for the close button and the bar inside the safe areas (`AtlasShareView.fitMargin`), so a
+9:16 image is not under them:
+pinch or double-tap to zoom up to 4×, drag to pan; a
 tap zooms back out, or returns to the Atlas when not zoomed, as does the close button. A
 small bar along the bottom holds the look picker, Share and Show on Map. Show on Map reuses
 the stats lists' `localityGeometry`; it closes the image first and `AtlasView` sends the

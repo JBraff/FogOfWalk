@@ -4,20 +4,25 @@ import UIKit
 /// An image fitted to the view that pinches to zoom and pans while zoomed. Double-tap zooms in
 /// or back out; a single tap zooms back out, or calls `onTapAtFit` when not zoomed. With no
 /// image it shows nothing and ignores touches, so it can be in place before the image is made.
+/// At fit in a portrait view, the image keeps `fitMargin` clear above and below, for controls
+/// over the view; in landscape it fills the height, as there is no room to spare.
 struct ZoomableImageView: UIViewRepresentable {
     let image: UIImage?
     let accessibilityLabel: String
+    var fitMargin: CGFloat = 0
     var onTapAtFit: () -> Void
 
     func makeUIView(context: Context) -> ZoomingImageScrollView {
         let view = ZoomingImageScrollView(image: image)
         view.imageView.accessibilityLabel = accessibilityLabel
+        view.fitMargin = fitMargin
         view.onTapAtFit = onTapAtFit
         return view
     }
 
     func updateUIView(_ view: ZoomingImageScrollView, context: Context) {
         view.image = image
+        view.fitMargin = fitMargin
         view.onTapAtFit = onTapAtFit
     }
 }
@@ -32,6 +37,16 @@ final class ZoomingImageScrollView: UIScrollView, UIScrollViewDelegate {
     private var fittedBoundsSize: CGSize = .zero
 
     var isZoomed: Bool { zoomScale > minimumZoomScale + 0.01 }
+
+    /// Height kept clear above and below the image at fit in a portrait view. The same at both
+    /// ends, so the fitted image stays centred as it zooms.
+    var fitMargin: CGFloat = 0 {
+        didSet {
+            guard fitMargin != oldValue else { return }
+            fittedBoundsSize = .zero
+            setNeedsLayout()
+        }
+    }
 
     /// Setting a different image zooms back out and fits it.
     var image: UIImage? {
@@ -85,7 +100,9 @@ final class ZoomingImageScrollView: UIScrollView, UIScrollViewDelegate {
         if bounds.size != fittedBoundsSize {
             fittedBoundsSize = bounds.size
             zoomScale = minimumZoomScale
-            let size = Self.fittedSize(of: imageView.image?.size ?? .zero, in: bounds.size)
+            let margin = bounds.height > bounds.width ? fitMargin : 0
+            let room = CGSize(width: bounds.width, height: max(0, bounds.height - 2 * margin))
+            let size = Self.fittedSize(of: imageView.image?.size ?? .zero, in: room)
             imageView.frame = CGRect(origin: .zero, size: size)
             contentSize = size
         }

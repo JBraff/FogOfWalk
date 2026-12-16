@@ -129,6 +129,28 @@ final class AtlasBordersTests: XCTestCase {
         XCTAssertTrue(rect.contains(MKMapPoint(x: framed.maxX, y: framed.maxY)))
     }
 
+    func testATallPlaceGetsATallImage() throws {
+        let newark = cellID(latitude: 40.7357, longitude: -74.1724)
+        let newJersey = try XCTUnwrap(AtlasBorders.border(around: [newark], level: .states))
+        let (tall, tallSize) = AtlasShareCard.frame(for: [newark], level: .states, border: newJersey)
+        XCTAssertEqual(tall.height / tall.width, 16.0 / 9, accuracy: 0.0001)
+        XCTAssertEqual(tallSize, AtlasShareCard.tallSize)
+        let band = AtlasShareCard.contentBand(for: AtlasShareCard.tallSize)
+        let capeMay = point(latitude: 38.94, longitude: -74.92)
+        let highPoint = point(latitude: 41.32, longitude: -74.66)
+        for point in [capeMay, highPoint] {
+            let fraction = (point.y - tall.minY) / tall.height
+            XCTAssertGreaterThan(fraction, band.top, "New Jersey sits between the wordmark and the caption")
+            XCTAssertLessThan(fraction, band.bottom)
+        }
+
+        let paris = cellID(latitude: 48.8566, longitude: 2.3522)
+        let france = try XCTUnwrap(AtlasBorders.border(around: [paris], level: .countries))
+        let (square, squareSize) = AtlasShareCard.frame(for: [paris], level: .countries, border: france)
+        XCTAssertEqual(square.height / square.width, 1.25, accuracy: 0.0001, "France stays 4:5")
+        XCTAssertEqual(squareSize, AtlasShareCard.size)
+    }
+
     func testAFarIslandIsFramedWithoutTheMainland() throws {
         let honolulu = cellID(latitude: 21.3069, longitude: -157.8583)
         let usa = try XCTUnwrap(AtlasBorders.border(around: [honolulu], level: .countries))

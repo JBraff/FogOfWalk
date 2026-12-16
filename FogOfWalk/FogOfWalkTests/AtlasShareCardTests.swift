@@ -112,6 +112,20 @@ final class AtlasShareCardTests: XCTestCase {
         XCTAssertGreaterThan(fogged.b, fogged.r, "Dusk fog is blue-grey")
     }
 
+    func testATallImageKeepsTheCaptionAtTheBottom() throws {
+        let caption = AtlasShareCaption(kicker: "STATE", title: "Springfield", stats: "1 area", detail: "")
+        let image = AtlasShareCard.render(map: nil, cellPoints: [], cellSize: 0, caption: caption,
+                                          size: AtlasShareCard.tallSize)
+        let pixels = try XCTUnwrap(image.cgImage)
+        XCTAssertEqual(pixels.width, 1080)
+        XCTAssertEqual(pixels.height, 1920)
+        let band = AtlasShareCard.contentBand(for: AtlasShareCard.tallSize)
+        let portrait = AtlasShareCard.size.height
+        XCTAssertEqual((1 - band.bottom) * 960, (1 - AtlasShareCard.contentBottom) * portrait, accuracy: 0.001,
+                       "The caption keeps its height")
+        XCTAssertEqual(band.top * 960, AtlasShareCard.contentTop * portrait, accuracy: 0.001)
+    }
+
     func testALookCanShowADifferentMapInTheClearings() throws {
         func map(_ color: UIColor) -> UIImage {
             UIGraphicsImageRenderer(size: AtlasShareCard.size).image { context in

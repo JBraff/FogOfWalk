@@ -107,6 +107,8 @@ enum AtlasShareStyle: String, CaseIterable, Identifiable {
 enum AtlasShareCard {
     /// 4:5, drawn at `scale` to 1080 × 1350 pixels.
     static let size = CGSize(width: 540, height: 675)
+    /// 9:16, 1080 × 1920 pixels, for a place much taller than wide, such as New Jersey.
+    static let tallSize = CGSize(width: 540, height: 960)
     static let scale: CGFloat = 2
 
     // MARK: Caption
@@ -133,10 +135,23 @@ enum AtlasShareCard {
 
     // MARK: Framing
 
-    /// The part of the image's height the place is fitted into: below the wordmark and
+    /// The part of a 4:5 image's height the place is fitted into: below the wordmark and
     /// above the caption.
     static let contentTop = 0.08
     static let contentBottom = 0.74
+
+    /// The same band in an image of `size`: the wordmark and caption keep their heights in
+    /// points, so a tall image gives the place the extra height.
+    static func contentBand(for size: CGSize) -> (top: Double, bottom: Double) {
+        let height = Double(size.height), portrait = Double(self.size.height)
+        return (contentTop * portrait / height, 1 - (1 - contentBottom) * portrait / height)
+    }
+
+    /// A place, or a walk, whose framed ground is narrower than this, width over height, gets
+    /// a 9:16 image instead of 4:5. Below about 0.95 a tall image would waste a little less
+    /// fog, but the common 4:5 is kept unless the place is clearly tall; square-ish places
+    /// such as France stay 4:5.
+    static let tallBelowAspect = 0.8
 
     /// Smallest ground width a share image shows, so a state card reads as a state even
     /// when one town in it was visited. Used for a state or country only when its border
@@ -156,28 +171,36 @@ enum AtlasShareCard {
     static let walkPadding = 1.24
     static let borderPadding = 1.06
 
-    /// The 4:5 map rectangle to photograph for a place with these cells. With the place's
-    /// border, it holds the part of the border walked in (`AtlasBorder.frame(around:)`), so a
-    /// state shows all of itself, however little was walked. A border too small to frame by,
-    /// such as Monaco's, is framed like a city, so the ground walked fills the image.
+    /// The map rectangle to photograph for a place with these cells (`frame(for:level:border:)`).
     static func mapRect(for cells: [CellID], level: AtlasLevel, border: AtlasBorder? = nil) -> MKMapRect {
+        frame(for: cells, level: level, border: border).rect
+    }
+
+    /// The 4:5 or 9:16 map rectangle to photograph for a place with these cells, and the size
+    /// of the image to draw it at. With the place's border, it holds the part of the border
+    /// walked in (`AtlasBorder.frame(around:)`), so a state shows all of itself, however
+    /// little was walked. A border too small to frame by, such as Monaco's, is framed like a
+    /// city, so the ground walked fills the image.
+    static func frame(for cells: [CellID], level: AtlasLevel,
+                      border: AtlasBorder? = nil) -> (rect: MKMapRect, size: CGSize) {
         var box = AtlasGeometry.boundingMapRect(of: AtlasGeometry.mapPoints(for: cells))
-        guard !box.isNull else { return .world }
+        guard !box.isNull else { return (.world, size) }
         let framedByBorder = border?.frames == true
         if let border, framedByBorder { box = border.frame(around: box) }
         let latitude = MKMapPoint(x: 0, y: box.midY).coordinate.latitude
         let minimum = minimumMeters(for: border == nil ? level : .cities) * MKMapPointsPerMeterAtLatitude(latitude)
         let padding = framedByBorder ? borderPadding : walkPadding
-        let contentAspect = Double(size.width) / (Double(size.height) * (contentBottom - contentTop))
+        let ground = MKMapSize(width: max(box.width, minimum) * padding, height: max(box.height, minimum) * padding)
+        let size = ground.width / ground.height < tallBelowAspect ? tallSize : self.size
+        let band = contentBand(for: size)
+        let contentAspect = Double(size.width) / (Double(size.height) * (band.bottom - band.top))
         let aspect = Double(size.height / size.width)
         let world = MKMapSize.world
-        let width = min(max(max(box.width, minimum) * padding,
-                            max(box.height, minimum) * padding * contentAspect),
-                        world.height / aspect)
+        let width = min(max(ground.width, ground.height * contentAspect), world.height / aspect)
         let height = width * aspect
-        let y = box.midY - height * (contentTop + contentBottom) / 2
-        return MKMapRect(x: box.midX - width / 2, y: min(max(y, 0), world.height - height),
-                         width: width, height: height)
+        let y = box.midY - height * (band.top + band.bottom) / 2
+        return (MKMapRect(x: box.midX - width / 2, y: min(max(y, 0), world.height - height),
+                          width: width, height: height), size)
     }
 
     // MARK: Image
@@ -188,10 +211,10 @@ enum AtlasShareCard {
     static func image(for place: AtlasPlace, cells: [CellID],
                       style: AtlasShareStyle = .dusk) async throws -> UIImage {
         let border = AtlasBorders.border(around: cells, level: place.level)
-        let rect = mapRect(for: cells, level: place.level, border: border)
-        let snapshot = try await snapshot(of: rect, map: style.foggedMap)
+        let (rect, size) = frame(for: cells, level: place.level, border: border)
+        let snapshot = try await snapshot(of: rect, size: size, map: style.foggedMap)
         let other = style.clearedMap == style.foggedMap
-            ? nil : try await self.snapshot(of: rect, map: style.clearedMap).image
+            ? nil : try await self.snapshot(of: rect, size: size, map: style.clearedMap).image
         // The clearings need a picture of their own only when it differs from the one under the fog.
         let differs = other != nil || style.foggedSaturation != style.clearedSaturation
         let cleared = differs ? adjusted(other ?? snapshot.image, saturation: style.clearedSaturation) : nil
@@ -204,10 +227,11 @@ enum AtlasShareCard {
         }
         return render(map: adjusted(snapshot.image, saturation: style.foggedSaturation), clearedMap: cleared,
                       cellPoints: cells.map { snapshot.point(for: GridMath.center(for: $0)) },
-                      cellSize: cellSize, caption: caption(for: place), style: style)
+                      cellSize: cellSize, caption: caption(for: place), style: style, size: size)
     }
 
-    private static func snapshot(of rect: MKMapRect, map: AtlasShareStyle.Map) async throws -> MKMapSnapshotter.Snapshot {
+    private static func snapshot(of rect: MKMapRect, size: CGSize,
+                                 map: AtlasShareStyle.Map) async throws -> MKMapSnapshotter.Snapshot {
         let options = MKMapSnapshotter.Options()
         options.mapRect = rect
         options.size = size
@@ -250,8 +274,10 @@ enum AtlasShareCard {
     ///   - clearedMap: a different picture of the same ground to show in the clearings.
     ///   - cellPoints: centres of the place's cells in the image's points.
     ///   - cellSize: side of one cell in the image's points.
+    ///   - size: `size` or `tallSize`, matching the map.
     static func render(map: UIImage?, clearedMap: UIImage? = nil, cellPoints: [CGPoint], cellSize: CGFloat,
-                       caption: AtlasShareCaption, style: AtlasShareStyle = .dusk) -> UIImage {
+                       caption: AtlasShareCaption, style: AtlasShareStyle = .dusk,
+                       size: CGSize = size) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
         format.opaque = true
@@ -389,7 +415,12 @@ enum AtlasShareCard {
         guard let clouds else { return }
         context.saveGState()
         context.interpolationQuality = .high
-        context.draw(clouds, in: bounds)
+        // Kept 4:5 and scaled to cover the bounds, so a tall image or a thumbnail crops the
+        // clouds rather than stretching them.
+        let width = max(bounds.width, bounds.height * size.width / size.height)
+        let height = width * size.height / size.width
+        context.draw(clouds, in: CGRect(x: bounds.midX - width / 2, y: bounds.midY - height / 2,
+                                        width: width, height: height))
         context.restoreGState()
     }
 

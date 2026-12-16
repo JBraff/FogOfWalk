@@ -56,16 +56,19 @@ struct AtlasShareView: View {
     }
 
     var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            TabView(selection: $currentID) {
-                ForEach(places) { place in
-                    page(for: place)
-                        .tag(place.id)
+        GeometryReader { proxy in
+            let margin = Self.fitMargin(safeArea: proxy.safeAreaInsets)
+            ZStack {
+                Color.black.ignoresSafeArea()
+                TabView(selection: $currentID) {
+                    ForEach(places) { place in
+                        page(for: place, fitMargin: margin)
+                            .tag(place.id)
+                    }
                 }
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                .ignoresSafeArea()
             }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            .ignoresSafeArea()
         }
         .overlay(alignment: .topTrailing) { closeButton }
         .overlay(alignment: .bottom) { controls }
@@ -78,13 +81,14 @@ struct AtlasShareView: View {
     /// made, with the spinner and the retry only hidden: swapping a page's views made the pager
     /// redraw the page on screen with a fade, and while it settled after a swipe, stop part way
     /// between two places.
-    private func page(for place: AtlasPlace) -> some View {
+    private func page(for place: AtlasPlace, fitMargin: CGFloat) -> some View {
         let phase = phase(of: place)
         let image: UIImage? = if case .ready(let image, _) = phase { image } else { nil }
         let loading = if case .loading = phase { true } else { false }
         let failed = if case .failed = phase { true } else { false }
         return ZStack {
-            ZoomableImageView(image: image, accessibilityLabel: "Share image for \(place.name)") { dismiss() }
+            ZoomableImageView(image: image, accessibilityLabel: "Share image for \(place.name)",
+                              fitMargin: fitMargin) { dismiss() }
             ProgressView()
                 .tint(.white)
                 .accessibilityLabel("Loading the image for \(place.name)")
@@ -106,6 +110,13 @@ struct AtlasShareView: View {
             .accessibilityHidden(!failed)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// Room above and below a fitted image for the close button (44 points and its 16-point
+    /// padding either side) and the bar (32-point icons with 8 and 12 points of padding either
+    /// side) inside the safe areas, so a 9:16 image is not under them.
+    static func fitMargin(safeArea: EdgeInsets) -> CGFloat {
+        max(safeArea.top + 76, safeArea.bottom + 72)
     }
 
     private var closeButton: some View {
