@@ -125,12 +125,15 @@ final class StatsSheetTabsTests: XCTestCase {
                          timeout: 5) == .completed
     }
 
-    /// Waits for the image to fill the screen's width, as on a page the pager has come to rest on.
+    /// Waits for the image to be centred on screen, as on a page the pager has come to rest on.
     @MainActor
     private func waitForWholePage(_ element: XCUIElement) -> Bool {
         let predicate = NSPredicate { object, _ in
             guard let element = object as? XCUIElement, element.exists else { return false }
-            return abs(element.frame.minX) < 1
+            // Centred on screen: an image taller than 4:5 is fitted to the height, so it need
+            // not reach the screen's edges.
+            let screen = XCUIApplication().windows.firstMatch.frame
+            return abs(element.frame.midX - screen.midX) < 1
         }
         return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: element)],
                                 timeout: 5) == .completed

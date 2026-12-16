@@ -59,7 +59,8 @@ final class AtlasShareCardTests: XCTestCase {
     // MARK: - Framing
 
     func testMapRectIsFourByFiveAndHoldsThePlaceAboveTheCaption() {
-        let cells = [cellID(latitude: 37.71, longitude: -122.51), cellID(latitude: 37.81, longitude: -122.39)]
+        // A little wider than tall: 4:5 fits it best.
+        let cells = [cellID(latitude: 37.71, longitude: -122.51), cellID(latitude: 37.81, longitude: -122.36)]
         let rect = AtlasShareCard.mapRect(for: cells, level: .cities)
         XCTAssertEqual(rect.height / rect.width, 1.25, accuracy: 0.0001)
         for cell in cells {
@@ -124,6 +125,27 @@ final class AtlasShareCardTests: XCTestCase {
         XCTAssertEqual((1 - band.bottom) * 960, (1 - AtlasShareCard.contentBottom) * portrait, accuracy: 0.001,
                        "The caption keeps its height")
         XCTAssertEqual(band.top * 960, AtlasShareCard.contentTop * portrait, accuracy: 0.001)
+    }
+
+    func testEachShapeOfPlaceGetsTheImageItFillsMost() {
+        XCTAssertEqual(AtlasShareCard.size(forGroundAspect: 0.52), AtlasShareCard.tallSize, "New Jersey")
+        XCTAssertEqual(AtlasShareCard.size(forGroundAspect: 1.0), AtlasShareCard.uprightSize, "France")
+        XCTAssertEqual(AtlasShareCard.size(forGroundAspect: 1.3), AtlasShareCard.size, "New York")
+        XCTAssertEqual(AtlasShareCard.size(forGroundAspect: 1.56), AtlasShareCard.wideSize, "Pennsylvania")
+        XCTAssertEqual(AtlasShareCard.size(forGroundAspect: 4.1), AtlasShareCard.wideSize, "Tennessee")
+    }
+
+    func testAWideImageIsSixteenByNineWithAShortCaptionBand() throws {
+        let caption = AtlasShareCaption(kicker: "STATE", title: "Pennsylvania", stats: "1,234 areas · 56.7 km² uncovered",
+                                        detail: "12 cities · since Mar 2024")
+        let image = AtlasShareCard.render(map: nil, cellPoints: [], cellSize: 0, caption: caption,
+                                          size: AtlasShareCard.wideSize)
+        let pixels = try XCTUnwrap(image.cgImage)
+        XCTAssertEqual(pixels.width, 1920)
+        XCTAssertEqual(pixels.height, 1080)
+        let band = AtlasShareCard.contentBand(for: AtlasShareCard.wideSize)
+        XCTAssertEqual(band.top, 0, "The wordmark is in the caption, so the place can reach the top")
+        XCTAssertEqual((1 - band.bottom) * 540, AtlasShareCard.wideCaptionHeight, accuracy: 0.001)
     }
 
     func testALookCanShowADifferentMapInTheClearings() throws {

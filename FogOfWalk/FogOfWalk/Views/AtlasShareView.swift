@@ -4,7 +4,8 @@ import SwiftUI
 /// Swiping sideways moves to the next or previous place in the Atlas's order. The image
 /// pinches to zoom, and a tap on it when not zoomed closes the screen. A small bar along the
 /// bottom switches the look, for every place, and offers Share and Show on Map for the place
-/// on screen.
+/// on screen. Turned to landscape, the screen is for looking: the bar and the close button are
+/// hidden so a wide image fills it, and a tap still closes it.
 struct AtlasShareView: View {
     let atlas: Atlas
     /// The places to swipe through.
@@ -33,6 +34,8 @@ struct AtlasShareView: View {
     }
 
     @Environment(\.dismiss) private var dismiss
+    /// Wider than tall, matching where `ZoomableImageView` fits the image to the full height.
+    @State private var isLandscape = false
     @State private var style = AtlasShareStyle.choices[0]
     @State private var currentID: String
     /// What has been made so far, by place and look.
@@ -58,6 +61,7 @@ struct AtlasShareView: View {
     var body: some View {
         GeometryReader { proxy in
             let margin = Self.fitMargin(safeArea: proxy.safeAreaInsets)
+            let landscape = proxy.size.width > proxy.size.height
             ZStack {
                 Color.black.ignoresSafeArea()
                 TabView(selection: $currentID) {
@@ -69,9 +73,14 @@ struct AtlasShareView: View {
                 .tabViewStyle(.page(indexDisplayMode: .never))
                 .ignoresSafeArea()
             }
+            .onChange(of: landscape, initial: true) { isLandscape = landscape }
         }
-        .overlay(alignment: .topTrailing) { closeButton }
-        .overlay(alignment: .bottom) { controls }
+        .overlay(alignment: .topTrailing) {
+            if !isLandscape { closeButton }
+        }
+        .overlay(alignment: .bottom) {
+            if !isLandscape { controls }
+        }
         .environment(\.colorScheme, .dark)
         .statusBarHidden()
         .task(id: LoadKey(place: currentID, style: style)) { await loadAround() }
