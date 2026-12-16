@@ -37,12 +37,6 @@ struct AtlasShareView: View {
     @State private var currentID: String
     /// What has been made so far, by place and look.
     @State private var phases: [ImageKey: Phase] = [:]
-    /// The place images were last made around; after a swipe away from it, loading waits for
-    /// the pager to settle.
-    @State private var loadedPlace: String?
-
-    /// Longer than the pager takes to come to rest after a swipe.
-    static let swipeSettleDelay: Duration = .milliseconds(700)
 
     private var place: AtlasPlace { places.first { $0.id == currentID } ?? places[0] }
     private var phase: Phase { phase(of: place) }
@@ -80,32 +74,36 @@ struct AtlasShareView: View {
         .task(id: LoadKey(place: currentID, style: style)) { await loadAround() }
     }
 
-    /// One place's image, loaded by `loadAround`.
-    @ViewBuilder
+    /// One place's image, loaded by `loadAround`. Its views stay the same while the image is
+    /// made, with the spinner and the retry only hidden: swapping a page's views made the pager
+    /// redraw the page on screen with a fade, and while it settled after a swipe, stop part way
+    /// between two places.
     private func page(for place: AtlasPlace) -> some View {
-        Group {
-            switch phase(of: place) {
-            case .loading:
-                ProgressView()
-                    .tint(.white)
-                    .accessibilityLabel("Loading the image for \(place.name)")
-            case .ready(let image, _):
-                // A new view per look: the zooming view keeps the image it was made with.
-                ZoomableImageView(image: image, accessibilityLabel: "Share image for \(place.name)") { dismiss() }
-                    .id(style)
-            case .failed:
-                VStack(spacing: 12) {
-                    Text("Couldn\u{2019}t load the map. Check your connection and try again.")
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(.white)
-                    Button("Try Again") {
-                        Task { await load(place) }
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(.white)
+        let phase = phase(of: place)
+        let image: UIImage? = if case .ready(let image, _) = phase { image } else { nil }
+        let loading = if case .loading = phase { true } else { false }
+        let failed = if case .failed = phase { true } else { false }
+        return ZStack {
+            ZoomableImageView(image: image, accessibilityLabel: "Share image for \(place.name)") { dismiss() }
+            ProgressView()
+                .tint(.white)
+                .accessibilityLabel("Loading the image for \(place.name)")
+                .opacity(loading ? 1 : 0)
+                .accessibilityHidden(!loading)
+            VStack(spacing: 12) {
+                Text("Couldn\u{2019}t load the map. Check your connection and try again.")
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.white)
+                Button("Try Again") {
+                    Task { await load(place) }
                 }
-                .padding(24)
+                .buttonStyle(.bordered)
+                .tint(.white)
             }
+            .padding(24)
+            .opacity(failed ? 1 : 0)
+            .allowsHitTesting(failed)
+            .accessibilityHidden(!failed)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -180,17 +178,10 @@ struct AtlasShareView: View {
     }
 
     /// Makes the image on screen, then those of the places either side, so a swipe usually
-    /// finds its image ready. After a swipe it first waits for the pager to come to rest. Images
-    /// more than two places away are dropped to save memory and made again if swiped back to.
+    /// finds its image ready. Images more than two places away are dropped to save
+    /// memory and made again if swiped back to.
     private func loadAround() async {
         guard let index = places.firstIndex(where: { $0.id == currentID }) else { return }
-        if let loadedPlace, loadedPlace != currentID {
-            // The pager is still settling after the swipe: changing its pages now leaves it
-            // resting part way between two places.
-            try? await Task.sleep(for: Self.swipeSettleDelay)
-            if Task.isCancelled { return }
-        }
-        loadedPlace = currentID
         let near = Set(places[max(0, index - 2)...min(places.count - 1, index + 2)].map(\.id))
         phases = phases.filter { near.contains($0.key.place) }
         for neighbour in [index, index + 1, index - 1] where places.indices.contains(neighbour) {

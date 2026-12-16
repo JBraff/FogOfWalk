@@ -602,9 +602,10 @@ Tapping a card opens `AtlasShareView` full screen on black straight away, with a
 until the image is ready. It is a paged `TabView` over the places in the Atlas's current
 order, so swiping sideways moves to the next or previous place. After each swipe or change
 of look it makes the image on screen, then those either side, so the next swipe usually
-finds its image ready; images more than two places away are dropped to save memory. After a
-swipe it waits `swipeSettleDelay` first: changing the pages while the pager settles leaves it
-resting part way between two places. Each
+finds its image ready; images more than two places away are dropped to save memory. The
+page keeps the same views while its image is made, only hiding the spinner: swapping a
+page's views made the pager redraw the page on screen with a fade, and while it settled
+after a swipe, stop part way between two places. Each
 place's file goes in its own folder, so places that share a name do not overwrite each
 other's. `AtlasShareCard.image(for:cells:)` photographs the
 light map with `MKMapSnapshotter` (it needs the network) and `render` draws over it: dark

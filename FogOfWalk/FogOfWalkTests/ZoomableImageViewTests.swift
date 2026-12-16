@@ -58,4 +58,32 @@ final class ZoomableImageViewTests: XCTestCase {
         // Zoomed past the view's width, the image is no longer inset sideways.
         XCTAssertEqual(view.contentInset.left, 0, accuracy: 0.001)
     }
+
+    func testWithoutAnImageItIsHiddenFromAccessibilityAndTouches() {
+        let view = ZoomingImageScrollView(image: nil)
+        view.frame = CGRect(x: 0, y: 0, width: 400, height: 900)
+        view.layoutIfNeeded()
+
+        XCTAssertFalse(view.imageView.isAccessibilityElement)
+        XCTAssertFalse(view.isUserInteractionEnabled)
+
+        view.image = image(width: 1080, height: 1350)
+        view.layoutIfNeeded()
+        XCTAssertTrue(view.imageView.isAccessibilityElement)
+        XCTAssertTrue(view.isUserInteractionEnabled)
+        XCTAssertEqual(view.imageView.frame.size, CGSize(width: 400, height: 500))
+    }
+
+    func testANewImageZoomsOutAndIsFitted() {
+        let view = ZoomingImageScrollView(image: image(width: 1080, height: 1350))
+        view.frame = CGRect(x: 0, y: 0, width: 400, height: 900)
+        view.layoutIfNeeded()
+        view.setZoomScale(3, animated: false)
+
+        view.image = image(width: 1000, height: 1000)
+        view.layoutIfNeeded()
+        XCTAssertFalse(view.isZoomed)
+        XCTAssertEqual(view.imageView.frame.size, CGSize(width: 400, height: 400))
+        XCTAssertEqual(view.contentInset.top, 250, accuracy: 0.001)
+    }
 }
