@@ -93,10 +93,18 @@ final class StatsSheetTabsTests: XCTestCase {
 
         alder.tap()
         XCTAssertTrue(fullScreen.waitForExistence(timeout: 5))
+        // Regression: making the images beside the new place while the pager settled left it
+        // resting part way between two places.
         let cedar = fullScreenImage(of: "Cedar", in: app)
         fullScreen.swipeLeft()
         XCTAssertTrue(cedar.waitForExistence(timeout: 30), "Swiping left must show the next place")
-        XCTAssertTrue(waitForHittable(cedar), "The next place must be on screen")
+        XCTAssertTrue(waitForWholePage(cedar), "The pager must come to rest on the next place")
+        let dogwood = fullScreenImage(of: "Dogwood", in: app)
+        cedar.swipeLeft()
+        XCTAssertTrue(dogwood.waitForExistence(timeout: 30), "Swiping left again must show the place after")
+        XCTAssertTrue(waitForWholePage(dogwood), "The pager must come to rest on the place after")
+        dogwood.swipeRight()
+        XCTAssertTrue(waitForWholePage(cedar), "Swiping right must come back to rest on the previous place")
         cedar.swipeRight()
         XCTAssertTrue(waitForHittable(fullScreen), "Swiping right must go back to the first place")
 
@@ -115,6 +123,17 @@ final class StatsSheetTabsTests: XCTestCase {
         XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"),
                                                          object: element)],
                          timeout: 5) == .completed
+    }
+
+    /// Waits for the image to fill the screen's width, as on a page the pager has come to rest on.
+    @MainActor
+    private func waitForWholePage(_ element: XCUIElement) -> Bool {
+        let predicate = NSPredicate { object, _ in
+            guard let element = object as? XCUIElement, element.exists else { return false }
+            return abs(element.frame.minX) < 1
+        }
+        return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: element)],
+                                timeout: 5) == .completed
     }
 
     @MainActor

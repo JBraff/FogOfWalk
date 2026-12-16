@@ -2,8 +2,10 @@
 import CoreData
 import SwiftUI
 
-/// The production stats sheet over two fictional cells in memory, in Alder and Cedar, with a
-/// Settings tab that replaces them, so XCUITest can check the Atlas after a replacement.
+/// The production stats sheet over fictional cells in memory, one each in Alder, Cedar, Dogwood
+/// and Elm, with a Settings tab that replaces them, so XCUITest can check the Atlas after a
+/// replacement. Four places let the full-screen pager make images beyond the next one while
+/// it is swiped.
 /// Never compiled into Release builds.
 struct AtlasReplacementFixture: View {
     static func isRequested(arguments: [String]) -> Bool {
@@ -19,7 +21,7 @@ struct AtlasReplacementFixture: View {
         container.persistentStoreDescriptions = [desc]
         container.loadPersistentStores { _, error in precondition(error == nil) }
         insertCell(locality: "Alder", x: 0, into: container.viewContext)
-        insertCell(locality: "Cedar", x: 1, into: container.viewContext)
+        insertOtherTowns(into: container.viewContext)
         let store = ExplorationStore(container: container)
         store.configure()
         return store
@@ -46,8 +48,15 @@ struct AtlasReplacementFixture: View {
             context.delete(cell)
         }
         insertCell(locality: "Birch", x: 0, into: context)
-        insertCell(locality: "Cedar", x: 1, into: context)
+        insertOtherTowns(into: context)
         store.reloadAfterReplacement()
+    }
+
+    /// The towns after Alder, kept by a replacement.
+    private static func insertOtherTowns(into context: NSManagedObjectContext) {
+        for (offset, locality) in ["Cedar", "Dogwood", "Elm"].enumerated() {
+            insertCell(locality: locality, x: Int32(offset + 1), into: context)
+        }
     }
 
     /// Saves loudly: a failed save would let the test check a state the app never reaches.
