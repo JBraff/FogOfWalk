@@ -1,13 +1,38 @@
 import SwiftUI
 
 /// The stats sheet's first screen: the cities, states and countries explored, as footprint
-/// cards that open a share image.
+/// cards that open a place's share image full screen.
 struct AtlasView: View {
     @Environment(ExplorationStore.self) private var store
 
     /// Owned by the stats sheet, so switching to another tab and back keeps it.
     let model: AtlasModel
     var onNavigate: ((MapNavigationTarget) -> Void)?
+
+    /// A place opened full screen, with the atlas its cell positions refer to.
+    private struct OpenPlace: Identifiable {
+        let atlas: Atlas
+        let place: AtlasPlace
+        var id: String { place.id }
+    }
+
+    /// The place whose share image fills the screen.
+    @State private var openPlace: OpenPlace?
+    /// Where Show on Map goes once the full-screen image has closed.
+    @State private var mapTarget: MapNavigationTarget?
+
+    /// Show on Map closes the image first and goes to the map once it has gone, so the stats
+    /// sheet is not dismissed from under it.
+    private func showOnMap(_ target: MapNavigationTarget) {
+        mapTarget = target
+        openPlace = nil
+    }
+
+    private func showPendingTarget() {
+        guard let target = mapTarget else { return }
+        mapTarget = nil
+        onNavigate?(target)
+    }
 
     var body: some View {
         ScrollView {
@@ -22,6 +47,9 @@ struct AtlasView: View {
         .task {
             model.loadIfChanged(context: store.viewContext, cellCount: store.visitedCellsCache.count,
                                 historyGeneration: store.historyGeneration)
+        }
+        .fullScreenCover(item: $openPlace, onDismiss: showPendingTarget) { open in
+            AtlasShareView(atlas: open.atlas, place: open.place, onShowOnMap: onNavigate.map { _ in showOnMap })
         }
     }
 
@@ -59,8 +87,8 @@ struct AtlasView: View {
         } else {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
                 ForEach(model.places) { place in
-                    NavigationLink {
-                        AtlasShareView(atlas: model.atlas, place: place, onNavigate: onNavigate)
+                    Button {
+                        openPlace = OpenPlace(atlas: model.atlas, place: place)
                     } label: {
                         PlaceCard(place: place, model: model)
                     }

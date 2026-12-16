@@ -59,7 +59,7 @@ enum AtlasPalette {
 /// Once the map behind it has loaded, it is drawn in the share image's `style`.
 enum AtlasFootprint {
     static let size = CGSize(width: 160, height: 120)
-    /// The share image look the thumbnails use: Labels, the satellite map with names.
+    /// The share image look the thumbnails use: Original, the satellite map with names.
     static let style = AtlasShareStyle.satellite
 
     /// A place smaller than this many cells across is not enlarged further, so a single

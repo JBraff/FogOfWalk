@@ -61,7 +61,7 @@ FogOfWalk/
       AtlasView.swift                # Atlas screen (the stats sheet's first): sort picker, footprint cards per place
       AtlasFootprint.swift           # Place-card thumbnails (CG, over a cached map snapshot), atlas colours, place geometry
       AtlasShareCard.swift           # Share image: map snapshot under Dusk fog with a caption (pure CG over MKMapSnapshotter)
-      AtlasShareView.swift           # Share image preview (tap for full screen, pinch to zoom) with Share and Show on Map
+      AtlasShareView.swift           # Full-screen share image (pinch to zoom) with a look picker, Share and Show on Map
       ZoomableImageView.swift        # Pinch-to-zoom image (UIScrollView) for the full-screen share image
       SettingsView.swift             # Fog style picker, Show Landmarks and Boost Visited Areas switches; Pause When Still switch (normal Fog, admin mode only); Flight Mode status and Clear Flight Data, and the place Relabel progress (admin mode or Study); backup export/import; Study-only "Location Study" section; Version row and Admin Mode switch
       LocationPermissionBanner.swift # Banner for denied location or While Using → Always upgrade
@@ -595,10 +595,11 @@ in their true relative positions, as white squares on plain fog. That plain thum
 first. `AtlasFootprint.map(of:)` then photographs the hybrid map (satellite with names)
 over the same ground (`layout(of:).mapRect`) with `MKMapSnapshotter` as the card scrolls into
 view, keeps it in memory for the life of the app, and the card is redrawn in the share
-image's Labels look (`AtlasFootprint.style`), drawn by the same `AtlasShareCard.drawFog` so
+image's Original look (`AtlasFootprint.style`), drawn by the same `AtlasShareCard.drawFog` so
 the clearings and their rim glow the same way. Offline, the plain thumbnail stays.
 
-Tapping a card opens `AtlasShareView`. `AtlasShareCard.image(for:cells:)` photographs the
+Tapping a card opens `AtlasShareView` full screen on black straight away, with a spinner
+until the image is ready. `AtlasShareCard.image(for:cells:)` photographs the
 light map with `MKMapSnapshotter` (it needs the network) and `render` draws over it: dark
 translucent Dusk fog with a cloud texture, a clearing per visited cell, and a caption with
 the place's name, areas, square kilometres, state and city counts and first-visit month.
@@ -608,19 +609,21 @@ and country borders are not known, so that minimum is what makes a state card re
 state. When cells project smaller than half a point (`regionalCellSize`), clearings get a
 larger floor and a halo so each visited town glows. The image is written as a JPEG to the
 temporary directory for `ShareLink`. All of this runs on the main actor, so a place with
-tens of thousands of cells holds the screen while its image is drawn. Tapping the image
-shows it full screen on black (`ZoomableImageView`, a `UIScrollView`): pinch or double-tap
-to zoom up to 4×, drag to pan; a tap zooms back out, or returns when not zoomed, as does
-the close button. Show on Map reuses
-the stats lists' `localityGeometry`.
+tens of thousands of cells holds the screen while its image is drawn. The image is a
+`ZoomableImageView` (a `UIScrollView`): pinch or double-tap to zoom up to 4×, drag to pan; a
+tap zooms back out, or returns to the Atlas when not zoomed, as does the close button. A
+small bar along the bottom holds the look picker, Share and Show on Map. Show on Map reuses
+the stats lists' `localityGeometry`; it closes the image first and `AtlasView` sends the
+map there once it has gone.
 
-While the look is being chosen, the share screen has a picker of four satellite
-`AtlasShareStyle`s and makes an image per look on demand: Labels (the hybrid map under fog),
-Night (the night map under fog, satellite in the clearings), Vivid (near-black fog, richer
-colour in the clearings) and Color (black and white under the fog, colour where explored).
+While the look is being chosen, the full-screen image offers two satellite
+`AtlasShareStyle`s and makes an image per look on demand: Original (the hybrid map under
+fog, the default) and Vivid (near-black fog, richer colour in the clearings). Night (the
+night map under fog, satellite in the clearings) and Color (black and white under the fog,
+colour where explored) are no longer offered but stay in the code until the design settles.
 A look names the map under the fog, the map in the clearings (a second snapshot when they
 differ), each one's colour strength (`adjusted`, Core Image), the fog colour and an optional
-rim glow. The first look, Dusk, is no longer offered there. Card thumbnails use Labels.
+rim glow. The first look, Dusk, is no longer offered either. Card thumbnails use Original.
 
 ## Implementation details
 

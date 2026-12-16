@@ -28,34 +28,30 @@ final class StatsSheetTabsTests: XCTestCase {
         XCTAssertTrue(app.tabBars.firstMatch.waitForNonExistence(timeout: 5))
     }
 
-    // Regression: a replacement in the Settings tab left the Atlas on a place it removed,
-    // with Show on Map still offered. The fixture swaps Alder's cell for Birch's at the same count.
+    // Regression: a replacement in the Settings tab left the Atlas showing a place it removed.
+    // The fixture swaps Alder's cell for Birch's at the same count.
     @MainActor
-    func testReplacementInSettingsReturnsTheAtlasToItsList() {
+    func testReplacementInSettingsRefreshesTheAtlas() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-atlas-replacement-fixture"]
         app.launch()
 
-        let alder = app.staticTexts["Alder"]
-        XCTAssertTrue(alder.waitForExistence(timeout: 10))
-        alder.tap()
-        XCTAssertTrue(app.navigationBars["Alder"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Alder"].waitForExistence(timeout: 10))
 
         app.tabBars.buttons["Settings"].tap()
         app.buttons["Replace With Fictional History"].tap()
         app.tabBars.buttons["Atlas"].tap()
 
-        XCTAssertTrue(app.navigationBars["Atlas"].waitForExistence(timeout: 5),
-                      "The Atlas must go back to its list after a replacement")
-        XCTAssertFalse(app.navigationBars["Alder"].exists)
-        XCTAssertTrue(app.staticTexts["Birch"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Atlas"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Birch"].waitForExistence(timeout: 5),
+                      "The Atlas must show the places after a replacement")
         XCTAssertFalse(app.staticTexts["Alder"].exists)
     }
 
     // The share image needs a map snapshot, so this test needs the network.
     @MainActor
-    func testTappingTheShareImageShowsItFullScreen() {
+    func testTappingAPlaceShowsItsImageFullScreen() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-atlas-replacement-fixture"]
@@ -65,18 +61,19 @@ final class StatsSheetTabsTests: XCTestCase {
         XCTAssertTrue(alder.waitForExistence(timeout: 10))
         alder.tap()
 
-        let image = app.buttons["atlasShareImage"]
-        XCTAssertTrue(image.waitForExistence(timeout: 30), "The share image must load")
-        image.tap()
-
         let fullScreen = app.images["atlasFullScreenImage"]
-        XCTAssertTrue(fullScreen.waitForExistence(timeout: 5), "Tapping the image must show it full screen")
+        XCTAssertTrue(fullScreen.waitForExistence(timeout: 30), "Tapping a place must show its image full screen")
+        XCTAssertTrue(app.buttons["atlasShare"].exists, "Share must be offered with the image")
 
         app.buttons["atlasFullScreenClose"].tap()
         XCTAssertTrue(fullScreen.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(app.navigationBars["Alder"].exists, "Closing must return to the place screen")
+        XCTAssertTrue(app.navigationBars["Atlas"].exists, "Closing must return to the Atlas")
 
-        image.tap()
+        alder.tap()
+        XCTAssertTrue(fullScreen.waitForExistence(timeout: 5), "The image made earlier opens again")
+        app.buttons["Vivid"].tap()
+        XCTAssertTrue(fullScreen.waitForExistence(timeout: 30), "The other look must load")
+        app.buttons["Original"].tap()
         XCTAssertTrue(fullScreen.waitForExistence(timeout: 5))
         XCTAssertEqual(fullScreen.value as? String, "Fit to screen")
         fullScreen.pinch(withScale: 3, velocity: 1)
@@ -92,6 +89,11 @@ final class StatsSheetTabsTests: XCTestCase {
 
         fullScreen.tap()
         XCTAssertTrue(fullScreen.waitForNonExistence(timeout: 5), "A tap when not zoomed must close it")
+
+        alder.tap()
+        XCTAssertTrue(fullScreen.waitForExistence(timeout: 5))
+        app.buttons["atlasShowOnMap"].tap()
+        XCTAssertTrue(fullScreen.waitForNonExistence(timeout: 5), "Show on Map must close the image")
     }
 
     @MainActor
