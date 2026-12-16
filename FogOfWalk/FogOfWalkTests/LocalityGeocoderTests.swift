@@ -959,8 +959,8 @@ final class LocalityGeocoderTests: XCTestCase {
         XCTAssertEqual(second.callCount, 0)
     }
 
-    /// A failed lookup (often Apple's rate limit) stops the relabel for the launch; the next
-    /// launch carries on from the last area done without asking for it again.
+    /// A failed lookup (often Apple's rate limit) pauses the relabel; a launch during the pause
+    /// carries on from the last area done without asking for it again.
     func testFailedRelabelLookupResumesOnTheNextLaunch() async {
         let defaults = makeDefaults()
         let failing = AreaGeocoder(failing: [2])
@@ -974,7 +974,7 @@ final class LocalityGeocoderTests: XCTestCase {
         try? await Task.sleep(for: .milliseconds(300))
         let afterFailure = await localities(ids, in: ctx)
         XCTAssertEqual(afterFailure, ["Town 0", "Millburn", "Millburn"])
-        XCTAssertEqual(failing.callCount, 2, "No lookups after the failure this launch")
+        XCTAssertEqual(failing.callCount, 2, "No lookups while the relabel is paused")
         XCTAssertFalse(defaults.bool(forKey: LocalityGeocoder.relabelDoneKey))
 
         let next = AreaGeocoder()
@@ -986,6 +986,80 @@ final class LocalityGeocoderTests: XCTestCase {
         let names = await localities(ids, in: ctx)
         XCTAssertEqual(names, ["Town 0", "Town 1", "Town 2"])
         XCTAssertEqual(next.callCount, 2, "The area already done is not asked again")
+    }
+
+    /// Most people never relaunch the app, so after the pause it retries the failed area in
+    /// the same launch.
+    func testFailedRelabelLookupRetriesAfterThePause() async {
+        let defaults = makeDefaults()
+        let failing = AreaGeocoder(failing: [2])
+        let (ctx, geocoder, ids) = await MainActor.run {
+            let ctx = makeInMemoryContainer().viewContext
+            let ids = insertLegacyCells(in: ctx, areas: [0, 1, 2])
+            let geocoder = LocalityGeocoder(geocoder: failing, requestDelay: .zero,
+                                            relabelRetryDelay: .milliseconds(600), defaults: defaults)
+            geocoder.relabelLegacyCells(context: ctx)
+            return (ctx, geocoder, ids)
+        }
+        await waitUntil { geocoder.relabelStatus == .paused(done: 1, total: 3) }
+        XCTAssertEqual(failing.callCount, 2)
+
+        await waitUntil { geocoder.relabelStatus == .done }
+        let names = await localities(ids, in: ctx)
+        XCTAssertEqual(names, ["Town 0", "Town 1", "Town 2"])
+        XCTAssertEqual(failing.callCount, 4, "Only the failed area is asked again")
+        XCTAssertTrue(defaults.bool(forKey: LocalityGeocoder.relabelDoneKey))
+    }
+
+    /// The wait doubles while lookups keep failing, up to eight times the first.
+    func testRelabelRetryWaitBacksOffExponentially() async {
+        let defaults = makeDefaults()
+        await MainActor.run {
+            let geocoder = LocalityGeocoder(geocoder: AreaGeocoder(), defaults: defaults)
+            XCTAssertEqual((1...5).map { geocoder.relabelRetryWait(failures: $0) },
+                           [.seconds(3600), .seconds(7200), .seconds(14_400), .seconds(28_800), .seconds(28_800)])
+        }
+    }
+
+    /// A reset during the pause (a backup import) must not let the old retry run.
+    func testResetDuringThePauseCancelsTheRetry() async {
+        let defaults = makeDefaults()
+        let failing = AreaGeocoder(failing: [1])
+        let geocoder = await MainActor.run {
+            let ctx = makeInMemoryContainer().viewContext
+            _ = insertLegacyCells(in: ctx, areas: [0])
+            let geocoder = LocalityGeocoder(geocoder: failing, requestDelay: .zero,
+                                            relabelRetryDelay: .milliseconds(200), defaults: defaults)
+            geocoder.relabelLegacyCells(context: ctx)
+            return geocoder
+        }
+        await waitUntil { geocoder.relabelStatus == .paused(done: 0, total: 1) }
+        await MainActor.run { geocoder.resetRelabel() }
+        try? await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(failing.callCount, 1)
+        let status = await MainActor.run { geocoder.relabelStatus }
+        XCTAssertEqual(status, .waiting)
+    }
+
+    /// Apple has no name for some areas, such as open water; the relabel moves past them
+    /// instead of retrying them for good.
+    func testRelabelMovesPastAnAreaWithNoName() async {
+        final class NoResultGeocoder: GeocoderProtocol, @unchecked Sendable {
+            func reverseGeocodeLocation(_ location: CLLocation) async throws -> [CLPlacemark] {
+                throw CLError(.geocodeFoundNoResult)
+            }
+        }
+        let defaults = makeDefaults()
+        let (ctx, ids) = await MainActor.run {
+            let ctx = makeInMemoryContainer().viewContext
+            let ids = insertLegacyCells(in: ctx, areas: [0])
+            LocalityGeocoder(geocoder: NoResultGeocoder(), requestDelay: .zero, defaults: defaults)
+                .relabelLegacyCells(context: ctx)
+            return (ctx, ids)
+        }
+        await waitUntil { defaults.bool(forKey: LocalityGeocoder.relabelDoneKey) }
+        let names = await localities(ids, in: ctx)
+        XCTAssertEqual(names, ["Millburn"], "Its labels are left as they were")
     }
 
     func testRelabelKeepsKnownLabelsWhenTheAnswerHasNone() async {
@@ -1073,7 +1147,7 @@ final class LocalityGeocoderTests: XCTestCase {
             XCTAssertEqual(geocoder.relabelStatus, .running(done: 0, total: 3))
             return (ctx, geocoder)
         }
-        await waitUntil { first.relabelStatus == .stopped(done: 1, total: 3) }
+        await waitUntil { first.relabelStatus == .paused(done: 1, total: 3) }
 
         let next = await MainActor.run {
             let geocoder = LocalityGeocoder(geocoder: AreaGeocoder(), requestDelay: .zero, defaults: defaults)

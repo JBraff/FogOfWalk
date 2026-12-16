@@ -23,8 +23,8 @@ final class LocalityGeocoder {
         case waiting
         /// `done` of `total` labelled areas looked up again, counting earlier launches.
         case running(done: Int, total: Int)
-        /// A failed lookup ended it for this launch; the next launch carries on.
-        case stopped(done: Int, total: Int)
+        /// Waiting to retry after a failed lookup (see `relabelRetryWait`).
+        case paused(done: Int, total: Int)
         case done
     }
 
@@ -89,6 +89,10 @@ final class LocalityGeocoder {
     @ObservationIgnored private var hasStartedRelabel = false
     /// Advanced by `resetRelabel`, so a lookup already in flight does not record progress.
     @ObservationIgnored private var relabelGeneration = 0
+    /// The wait before retrying a failed relabel lookup; the relabel holds back while it is set.
+    @ObservationIgnored private var relabelRetry: Task<Void, Never>?
+    /// Failed lookups in a row, which set how long the relabel waits before retrying.
+    @ObservationIgnored private var relabelFailures = 0
     private(set) var relabelStatus: RelabelStatus
 
     /// Maximum number of pending clusters, so the queue cannot grow unboundedly when many
@@ -113,15 +117,19 @@ final class LocalityGeocoder {
     /// Signals completed failure recovery for deterministic tests.
     private let onSaveFailure: ((Error) -> Void)?
     let requestDelay: Duration
+    /// The relabel's wait after its first failed lookup.
+    let relabelRetryDelay: Duration
 
     // MARK: - Init
 
     init(geocoder: any GeocoderProtocol = CLGeocoder(), requestDelay: Duration = .seconds(1),
+         relabelRetryDelay: Duration = .seconds(60 * 60),
          defaults: UserDefaults = .standard, onSaveFailure: ((Error) -> Void)? = nil) {
         self.geocoder = geocoder
         self.defaults = defaults
         relabelStatus = defaults.bool(forKey: Self.relabelDoneKey) ? .done : .waiting
         self.requestDelay = requestDelay
+        self.relabelRetryDelay = relabelRetryDelay
         self.onSaveFailure = onSaveFailure
     }
 
@@ -199,7 +207,8 @@ final class LocalityGeocoder {
     /// 500 m areas took one answer for a ~55 km area, so a whole region could carry one town's
     /// name. Runs behind walked cells and the backfill, one area at a time in key order, and
     /// keeps the last area done in `defaults`, so later launches carry on where it stopped. A
-    /// failed lookup ends it for this launch. Repeated calls in one launch are no-ops.
+    /// failed lookup pauses it, then retries that area (see `relabelRetryWait`). Repeated calls
+    /// in one launch are no-ops.
     func relabelLegacyCells(context: NSManagedObjectContext) {
         guard !hasStartedRelabel, !defaults.bool(forKey: Self.relabelDoneKey) else { return }
         hasStartedRelabel = true
@@ -241,7 +250,17 @@ final class LocalityGeocoder {
         defaults.removeObject(forKey: Self.relabelDoneKey)
         relabelQueue.removeAll()
         relabelGeneration += 1
+        relabelRetry?.cancel()
+        relabelRetry = nil
+        relabelFailures = 0
         relabelStatus = .waiting
+    }
+
+    /// How long the relabel waits after `failures` failed lookups in a row: `relabelRetryDelay`,
+    /// doubling after each further failure up to eight times as long (an hour, then 2, 4 and 8
+    /// hours by default). Apple's limit usually clears within the first wait.
+    func relabelRetryWait(failures: Int) -> Duration {
+        relabelRetryDelay * (1 << min(max(failures - 1, 0), 3))
     }
 
     /// The trimmed country name, or nil for a missing, blank, or legacy "Unknown" label.
@@ -260,7 +279,7 @@ final class LocalityGeocoder {
         let cluster: PendingCluster
         if !queue.isEmpty {
             cluster = queue.removeFirst()
-        } else if !relabelQueue.isEmpty {
+        } else if !relabelQueue.isEmpty, relabelRetry == nil {
             cluster = relabelQueue.removeFirst()
         } else {
             return
@@ -273,6 +292,7 @@ final class LocalityGeocoder {
             let (requested, succeeded) = await geocodeCluster(cluster)
             if cluster.isRelabel, generation == relabelGeneration {
                 if succeeded {
+                    relabelFailures = 0
                     defaults.set(cluster.bucket.description, forKey: Self.relabelCursorKey)
                     if relabelQueue.isEmpty {
                         defaults.set(true, forKey: Self.relabelDoneKey)
@@ -281,11 +301,10 @@ final class LocalityGeocoder {
                         relabelStatus = .running(done: done + 1, total: total)
                     }
                 } else {
-                    // Often Apple's rate limit; the next launch carries on from the cursor.
-                    relabelQueue.removeAll()
-                    if case .running(let done, let total) = relabelStatus {
-                        relabelStatus = .stopped(done: done, total: total)
-                    }
+                    // Often Apple's rate limit: wait, then ask for this area again.
+                    relabelQueue.insert(cluster, at: 0)
+                    relabelFailures += 1
+                    pauseRelabel(for: relabelRetryWait(failures: relabelFailures))
                 }
             }
             // The delay paces requests to Apple; a cluster answered from the cache made none.
@@ -293,6 +312,22 @@ final class LocalityGeocoder {
                 try? await Task.sleep(for: cluster.isRelabel ? max(requestDelay, Self.relabelRequestDelay) : requestDelay)
             }
             isProcessing = false
+            processNext()
+        }
+    }
+
+    /// Holds the relabel back for `wait`, unless `resetRelabel` cancels it first. A suspended
+    /// app retries when it next runs after the wait has passed.
+    private func pauseRelabel(for wait: Duration) {
+        if case .running(let done, let total) = relabelStatus {
+            relabelStatus = .paused(done: done, total: total)
+        }
+        relabelRetry = Task {
+            do { try await Task.sleep(for: wait) } catch { return }
+            relabelRetry = nil
+            if case .paused(let done, let total) = relabelStatus {
+                relabelStatus = .running(done: done, total: total)
+            }
             processNext()
         }
     }
@@ -313,8 +348,13 @@ final class LocalityGeocoder {
                 country: Self.resolvedCountry(p.country))
             labelCache[cluster.bucket] = labels
             return (true, apply(labels, to: cluster))
+        } catch CLError.geocodeFoundNoResult {
+            // Somewhere Apple has no name for, such as open water: nothing to write, and asking
+            // again would hold the relabel on this area for good.
+            return (true, true)
         } catch {
-            // Silently swallow — cells stay nil and will be retried on next launch.
+            // Silently swallow: unlabelled cells are retried on the next launch, and relabel
+            // work after a pause (see `processNext`).
             return (true, false)
         }
     }
