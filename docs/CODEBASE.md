@@ -668,9 +668,17 @@ rim glow. The first look, Dusk, is no longer offered there. Card thumbnails use 
   the backfill retries those cells on a later launch at the same 500 m precision. Missing
   countries remain retryable on later launches; legacy empty/"Unknown" countries are also retried and replaced only with a
   known country. Known countries are preserved. Missing state/locality still use the
-  "Unknown" sentinel. Cells mislabelled by the old 0.5° clustering are not
-  corrected. `CLGeocoder` and `MKPlacemark` are deprecated as of iOS 26, which is not yet a
+  "Unknown" sentinel. `CLGeocoder` and `MKPlacemark` are deprecated as of iOS 26, which is not yet a
   warning at the 18.6 floor.
+- **Relabel:** cells labelled under the old 0.5° (~55 km) clustering could carry one town's
+  name across a region. `relabelLegacyCells` looks up every labelled 500 m area again,
+  once, and replaces each cell's town and state together (only when the answer has both),
+  keeping a known country when the answer has none. It runs after walked cells and the
+  backfill, one area at a time in area order, at most one request every 2 s (Apple allows
+  about 50 a minute), and stores the last area done (`localityRelabel.cursor`) so later
+  launches carry on; a failed lookup ends it for that launch. `localityRelabel.done` marks
+  it finished. A backup Replace, or a Merge that adds cells, clears both, since the file's
+  labels may predate it.
 - **Shared Info.plist:** both identities ship the same plist, including the Study-worded
   `NSMotionUsageDescription`.
 
