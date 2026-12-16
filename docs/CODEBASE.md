@@ -627,8 +627,10 @@ its border (walks are grouped by reverse-geocoded place, not by the outline). Bo
 10 km across (`smallestFramingMeters`) do not frame the image: Natural Earth draws Monaco
 nearly twice its size, so Monaco is framed like a city and the ground walked fills the image.
 Without a border that frames, as for a city, the frame never shows less ground than
-`minimumMeters(for:)`. The bundled outlines load once, on the first state or country image
-(about a tenth of a second in a simulator debug build). When cells project smaller than half a point (`regionalCellSize`),
+`minimumMeters(for:)`: 1 km for a city, about the 24 cells a place card's thumbnail shows at
+least, so a short walk fills the image as it fills the card. The bundled outlines load once,
+on the first state or country image (about a tenth of a second in a simulator debug build).
+When cells project smaller than half a point (`regionalCellSize`),
 clearings get a larger floor and a halo so each visited town glows. The image is written as a JPEG to the
 temporary directory for `ShareLink`. All of this runs on the main actor, so a place with
 tens of thousands of cells holds the screen while its image is drawn. The image is a

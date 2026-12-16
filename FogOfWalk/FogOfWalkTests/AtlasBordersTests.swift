@@ -106,7 +106,7 @@ final class AtlasBordersTests: XCTestCase {
         let monaco = try XCTUnwrap(AtlasBorders.border(around: [monacoCell], level: .countries))
         let close = AtlasShareCard.mapRect(for: [monacoCell], level: .countries, border: monaco)
         let pointsPerMeter = MKMapPointsPerMeterAtLatitude(43.7384)
-        XCTAssertLessThan(close.width / pointsPerMeter, 5_000, "The ground walked in Monaco fills the image")
+        XCTAssertLessThan(close.width / pointsPerMeter, 2_000, "The ground walked in Monaco fills the image")
         XCTAssertTrue(MKMapRectEqualToRect(close, AtlasShareCard.mapRect(for: [monacoCell], level: .cities)),
                       "Framed like a city")
 
