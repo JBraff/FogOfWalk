@@ -56,6 +56,8 @@ struct FogOfWalkApp: App {
 
                     // Backfill any existing cells that don't have a locality yet.
                     services.geocoder.geocodeUntaggedCells(context: services.store.viewContext)
+                    // Then, once, look up again the labels given before 500 m areas.
+                    services.geocoder.relabelLegacyCells(context: services.store.viewContext)
 
                     // Self-heal any discovery the per-cell path can't reach: a landmark whose
                     // discovery save was rolled back, or one that a since-fixed bug filtered

@@ -26,15 +26,31 @@ final class LocalityGeocoder {
         let context: NSManagedObjectContext
         /// Launch backfill work, which yields to newly walked cells (see `enqueue`).
         let isBackfill: Bool
+        /// Relabel work (see `relabelLegacyCells`), which replaces labels already stored.
+        var isRelabel = false
     }
 
-    private struct BucketKey: Hashable {
+    private struct BucketKey: Hashable, Comparable {
         let lat: Int
         let lon: Int
 
         init(_ coord: CLLocationCoordinate2D) {
             lat = Int(floor(coord.latitude / LocalityGeocoder.clusterDegrees))
             lon = Int(floor(coord.longitude / LocalityGeocoder.clusterDegrees))
+        }
+
+        /// Reads `description` back; nil for anything else.
+        init?(_ text: String) {
+            let parts = text.split(separator: ",")
+            guard parts.count == 2, let lat = Int(parts[0]), let lon = Int(parts[1]) else { return nil }
+            self.lat = lat
+            self.lon = lon
+        }
+
+        var description: String { "\(lat),\(lon)" }
+
+        static func < (a: BucketKey, b: BucketKey) -> Bool {
+            a.lat != b.lat ? a.lat < b.lat : a.lon < b.lon
         }
     }
 
@@ -55,6 +71,13 @@ final class LocalityGeocoder {
     /// request per cell keeps the radio awake for the whole walk, so later cells in the same
     /// cluster reuse the first answer. Failed lookups are not cached.
     private var labelCache: [BucketKey: Labels] = [:]
+    /// Areas still to relabel this launch, in key order. Fed to the queue one at a time, only
+    /// when nothing else is waiting.
+    @ObservationIgnored private var relabelQueue: [PendingCluster] = []
+    /// Guards against restarting the relabel on every app foreground.
+    @ObservationIgnored private var hasStartedRelabel = false
+    /// Advanced by `resetRelabel`, so a lookup already in flight does not record progress.
+    @ObservationIgnored private var relabelGeneration = 0
 
     /// Maximum number of pending clusters, so the queue cannot grow unboundedly when many
     /// cells are untagged. Backfill may fill it, but a newly walked cell then displaces the
@@ -73,6 +96,8 @@ final class LocalityGeocoder {
     // MARK: - Dependencies
 
     private let geocoder: any GeocoderProtocol
+    /// Keeps the relabel's progress between launches.
+    @ObservationIgnored private let defaults: UserDefaults
     /// Signals completed failure recovery for deterministic tests.
     private let onSaveFailure: ((Error) -> Void)?
     let requestDelay: Duration
@@ -80,8 +105,9 @@ final class LocalityGeocoder {
     // MARK: - Init
 
     init(geocoder: any GeocoderProtocol = CLGeocoder(), requestDelay: Duration = .seconds(1),
-         onSaveFailure: ((Error) -> Void)? = nil) {
+         defaults: UserDefaults = .standard, onSaveFailure: ((Error) -> Void)? = nil) {
         self.geocoder = geocoder
+        self.defaults = defaults
         self.requestDelay = requestDelay
         self.onSaveFailure = onSaveFailure
     }
@@ -148,6 +174,56 @@ final class LocalityGeocoder {
         processNext()
     }
 
+    /// The last area relabelled, so a later launch carries on after it.
+    static let relabelCursorKey = "localityRelabel.cursor"
+    /// Set once every labelled area has been looked up again.
+    static let relabelDoneKey = "localityRelabel.done"
+    /// Slower than other lookups: Apple limits an app to about 50 a minute, and the relabel
+    /// asks for every labelled area.
+    static let relabelRequestDelay: Duration = .seconds(2)
+
+    /// Look up every labelled area again, once, and replace its labels. Cells labelled before
+    /// 500 m areas took one answer for a ~55 km area, so a whole region could carry one town's
+    /// name. Runs behind walked cells and the backfill, one area at a time in key order, and
+    /// keeps the last area done in `defaults`, so later launches carry on where it stopped. A
+    /// failed lookup ends it for this launch. Repeated calls in one launch are no-ops.
+    func relabelLegacyCells(context: NSManagedObjectContext) {
+        guard !hasStartedRelabel, !defaults.bool(forKey: Self.relabelDoneKey) else { return }
+        hasStartedRelabel = true
+        let request = VisitedCell.fetchRequest()
+        request.predicate = NSPredicate(format: "cellSizeMeters == %f AND locality != nil", kCellSizeMeters)
+        request.propertiesToFetch = ["cellX", "cellY"]
+        guard let cells = try? context.fetch(request) else { return }
+
+        let cursor = defaults.string(forKey: Self.relabelCursorKey).flatMap(BucketKey.init)
+        var buckets: [BucketKey: [VisitedCell]] = [:]
+        for cell in cells {
+            let key = BucketKey(GridMath.center(for: CellID(x: cell.cellX, y: cell.cellY)))
+            // Areas walked after the cursor's was done were labelled at 500 m already.
+            if let cursor, key <= cursor { continue }
+            buckets[key, default: []].append(cell)
+        }
+        guard !buckets.isEmpty else {
+            defaults.set(true, forKey: Self.relabelDoneKey)
+            return
+        }
+        relabelQueue = buckets.keys.sorted().map { key in
+            let group = buckets[key]!
+            return PendingCluster(coord: GridMath.center(for: CellID(x: group[0].cellX, y: group[0].cellY)),
+                                  bucket: key, objectIDs: group.map(\.objectID), context: context,
+                                  isBackfill: true, isRelabel: true)
+        }
+        processNext()
+    }
+
+    /// Start the relabel over on the next launch, for labels a backup import brought back.
+    func resetRelabel() {
+        defaults.removeObject(forKey: Self.relabelCursorKey)
+        defaults.removeObject(forKey: Self.relabelDoneKey)
+        relabelQueue.removeAll()
+        relabelGeneration += 1
+    }
+
     /// The trimmed country name, or nil for a missing, blank, or legacy "Unknown" label.
     /// Shared with `DiscoveryStatsModel` so statistics and retries agree on what is unresolved.
     static func resolvedCountry(_ raw: String?) -> String? {
@@ -160,51 +236,83 @@ final class LocalityGeocoder {
     // MARK: - Private
 
     private func processNext() {
-        guard !isProcessing, !queue.isEmpty else { return }
+        guard !isProcessing else { return }
+        let cluster: PendingCluster
+        if !queue.isEmpty {
+            cluster = queue.removeFirst()
+        } else if !relabelQueue.isEmpty {
+            cluster = relabelQueue.removeFirst()
+        } else {
+            return
+        }
         isProcessing = true
-        let cluster = queue.removeFirst()
+        let generation = relabelGeneration
         // Strong capture is intentional: the task must run to completion even if the caller
         // released its reference (e.g. in tests). The task is short-lived — no retain cycle.
         Task {
-            let requested = await geocodeCluster(cluster)
+            let (requested, succeeded) = await geocodeCluster(cluster)
+            if cluster.isRelabel, generation == relabelGeneration {
+                if succeeded {
+                    defaults.set(cluster.bucket.description, forKey: Self.relabelCursorKey)
+                    if relabelQueue.isEmpty { defaults.set(true, forKey: Self.relabelDoneKey) }
+                } else {
+                    // Often Apple's rate limit; the next launch carries on from the cursor.
+                    relabelQueue.removeAll()
+                }
+            }
             // The delay paces requests to Apple; a cluster answered from the cache made none.
             if requested, requestDelay > .zero {
-                try? await Task.sleep(for: requestDelay)
+                try? await Task.sleep(for: cluster.isRelabel ? max(requestDelay, Self.relabelRequestDelay) : requestDelay)
             }
             isProcessing = false
             processNext()
         }
     }
 
-    /// Returns whether a geocoder request was made.
-    private func geocodeCluster(_ cluster: PendingCluster) async -> Bool {
+    /// Whether a geocoder request was made, and whether the cluster's labels were looked up
+    /// and saved (an empty answer counts, as there is nothing to write).
+    private func geocodeCluster(_ cluster: PendingCluster) async -> (requested: Bool, succeeded: Bool) {
         if let cached = labelCache[cluster.bucket] {
-            apply(cached, to: cluster)
-            return false
+            return (false, apply(cached, to: cluster))
         }
         let location = CLLocation(latitude: cluster.coord.latitude, longitude: cluster.coord.longitude)
         do {
             let placemarks = try await geocoder.reverseGeocodeLocation(location)
-            guard let p = placemarks.first else { return true }
+            guard let p = placemarks.first else { return (true, true) }
             let labels = Labels(
                 name: p.locality ?? p.subAdministrativeArea ?? p.administrativeArea ?? "Unknown",
                 state: p.administrativeArea ?? "Unknown",
                 country: Self.resolvedCountry(p.country))
             labelCache[cluster.bucket] = labels
-            apply(labels, to: cluster)
+            return (true, apply(labels, to: cluster))
         } catch {
             // Silently swallow — cells stay nil and will be retried on next launch.
+            return (true, false)
         }
-        return true
     }
 
-    private func apply(_ labels: Labels, to cluster: PendingCluster) {
+    /// Returns whether the context saved.
+    @discardableResult
+    private func apply(_ labels: Labels, to cluster: PendingCluster) -> Bool {
         let (name, state, country) = (labels.name, labels.state, labels.country)
         let ctx = cluster.context
         let hadPendingChanges = ctx.hasChanges
         var touched: [(cell: VisitedCell, pendingChanges: [String: Any])] = []
         for id in cluster.objectIDs {
             guard let cell = try? ctx.existingObject(with: id) as? VisitedCell else { continue }
+            if cluster.isRelabel {
+                // Replace the name and state together, so a cell never pairs one town's name
+                // with another place's state, and never with "Unknown". Keep a known country
+                // when the answer has none.
+                guard name != "Unknown", state != "Unknown" else { continue }
+                let newCountry = country ?? cell.country
+                guard cell.locality != name || cell.state != state || cell.country != newCountry else { continue }
+                touched.append((cell, cell.changedValues()))
+                cell.locality = name
+                cell.state = state
+                cell.country = newCountry
+                continue
+            }
             guard cell.locality == nil || cell.state == nil
                 || (country != nil && Self.resolvedCountry(cell.country) == nil) else { continue }
             touched.append((cell, cell.changedValues()))
@@ -218,8 +326,10 @@ final class LocalityGeocoder {
                 cell.country = country
             }
         }
+        guard ctx.hasChanges else { return true }
         do {
             try ctx.save()
+            return true
         } catch {
             // There are no awaits between the snapshot above and this recovery.
             // Whole-context rollback is safe only if the cluster started from a clean
@@ -233,6 +343,7 @@ final class LocalityGeocoder {
                 }
             }
             onSaveFailure?(error)
+            return false
         }
     }
 }

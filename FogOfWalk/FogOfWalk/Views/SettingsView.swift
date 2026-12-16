@@ -8,6 +8,7 @@ struct SettingsView: View {
     @Environment(LandmarkSearchService.self) private var searchService
     @Environment(GridSettings.self)     private var gridSettings
     @Environment(FlightMode.self)       private var flightMode
+    @Environment(LocalityGeocoder.self) private var geocoder
     @Environment(\.dismiss)             private var dismiss
 
     @State private var exportURL: URL?
@@ -360,12 +361,15 @@ struct SettingsView: View {
         defer { pendingImport = nil }
         importErrorMessage = ""
         do {
+            // The file's labels may predate the relabel, so it runs again on the next launch.
             if replacing {
                 try BackupService.replace(payload, into: store, landmarkStore: landmarkStore,
                                           landmarkSource: searchService.source)
+                geocoder.resetRelabel()
                 importSummaryMessage = Self.replacementSummary(cells: store.totalVisitedCount, landmarks: landmarkStore.totalDiscovered)
             } else {
                 let summary = try BackupService.merge(payload, into: store, landmarkStore: landmarkStore)
+                if summary.cellsAdded > 0 { geocoder.resetRelabel() }
                 importSummaryMessage = "Imported \(summary.cellsAdded) new cell\(summary.cellsAdded == 1 ? "" : "s"), "
                     + "\(summary.landmarksAdded) new landmark\(summary.landmarksAdded == 1 ? "" : "s")."
             }

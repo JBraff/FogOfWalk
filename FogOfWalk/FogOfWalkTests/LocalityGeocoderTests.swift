@@ -858,4 +858,227 @@ final class LocalityGeocoderTests: XCTestCase {
         }
     }
 
+    // MARK: - relabelLegacyCells
+
+    /// Names each 500 m area east of the origin "Town N"; fails the calls listed in `failing`.
+    private final class AreaGeocoder: GeocoderProtocol, @unchecked Sendable {
+        private(set) var callCount = 0
+        let failing: Set<Int>
+        let answersBlank: Bool
+
+        init(failing: Set<Int> = [], answersBlank: Bool = false) {
+            self.failing = failing
+            self.answersBlank = answersBlank
+        }
+
+        func reverseGeocodeLocation(_ location: CLLocation) async throws -> [CLPlacemark] {
+            callCount += 1
+            if failing.contains(callCount) { throw NSError(domain: "test", code: -1) }
+            if answersBlank { return [MockPlacemark(locality: nil)] }
+            let area = Int(location.coordinate.longitude * GridMath.metersPerDegree / 500)
+            return [MockPlacemark(locality: "Town \(area)", administrativeArea: "New State", country: "New Country")]
+        }
+    }
+
+    private func makeDefaults() -> UserDefaults {
+        let name = "LocalityGeocoderTests.\(UUID().uuidString)"
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        return UserDefaults(suiteName: name)!
+    }
+
+    /// Cells in the 500 m areas `0`, `1`, `2`… east of the origin, all labelled with the one
+    /// town a ~55 km area used to share.
+    @MainActor
+    private func insertLegacyCells(in ctx: NSManagedObjectContext, areas: [Int]) -> [NSManagedObjectID] {
+        areas.map { area in
+            insertCell(in: ctx, x: Int32(area * 10), locality: "Millburn", state: "Old State",
+                       country: "Old Country").objectID
+        }
+    }
+
+    private func localities(_ ids: [NSManagedObjectID], in ctx: NSManagedObjectContext) async -> [String?] {
+        await MainActor.run {
+            ids.map { (try? ctx.existingObject(with: $0) as? VisitedCell)?.locality }
+        }
+    }
+
+    private func waitUntil(_ condition: @MainActor () -> Bool, file: StaticString = #filePath,
+                           line: UInt = #line) async {
+        for _ in 0..<100 {
+            if await MainActor.run(body: condition) { return }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        XCTFail("Timed out waiting", file: file, line: line)
+    }
+
+    /// Regression: cells labelled when one answer covered a ~55 km area kept that town's name,
+    /// so the atlas drew Millburn across half a county.
+    func testRelabelReplacesLabelsFromTheOldWideAreas() async {
+        let defaults = makeDefaults()
+        let mock = AreaGeocoder()
+        let (ctx, ids) = await MainActor.run {
+            let ctx = makeInMemoryContainer().viewContext
+            let ids = insertLegacyCells(in: ctx, areas: [0, 1, 2])
+            LocalityGeocoder(geocoder: mock, requestDelay: .zero, defaults: defaults)
+                .relabelLegacyCells(context: ctx)
+            return (ctx, ids)
+        }
+        await waitUntil { defaults.bool(forKey: LocalityGeocoder.relabelDoneKey) }
+
+        let names = await localities(ids, in: ctx)
+        XCTAssertEqual(names, ["Town 0", "Town 1", "Town 2"])
+        await MainActor.run {
+            let cell = try? ctx.existingObject(with: ids[0]) as? VisitedCell
+            XCTAssertEqual(cell?.state, "New State")
+            XCTAssertEqual(cell?.country, "New Country")
+            XCTAssertFalse(ctx.hasChanges)
+        }
+        XCTAssertEqual(mock.callCount, 3)
+    }
+
+    func testRelabelRunsOnceAcrossLaunches() async {
+        let defaults = makeDefaults()
+        let first = AreaGeocoder()
+        let ctx = await MainActor.run {
+            let ctx = makeInMemoryContainer().viewContext
+            _ = insertLegacyCells(in: ctx, areas: [0, 1])
+            LocalityGeocoder(geocoder: first, requestDelay: .zero, defaults: defaults)
+                .relabelLegacyCells(context: ctx)
+            return ctx
+        }
+        await waitUntil { defaults.bool(forKey: LocalityGeocoder.relabelDoneKey) }
+
+        let second = AreaGeocoder()
+        await MainActor.run {
+            let geocoder = LocalityGeocoder(geocoder: second, requestDelay: .zero, defaults: defaults)
+            geocoder.relabelLegacyCells(context: ctx)
+            geocoder.relabelLegacyCells(context: ctx)
+        }
+        try? await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(first.callCount, 2)
+        XCTAssertEqual(second.callCount, 0)
+    }
+
+    /// A failed lookup (often Apple's rate limit) stops the relabel for the launch; the next
+    /// launch carries on from the last area done without asking for it again.
+    func testFailedRelabelLookupResumesOnTheNextLaunch() async {
+        let defaults = makeDefaults()
+        let failing = AreaGeocoder(failing: [2])
+        let (ctx, ids) = await MainActor.run {
+            let ctx = makeInMemoryContainer().viewContext
+            let ids = insertLegacyCells(in: ctx, areas: [0, 1, 2])
+            LocalityGeocoder(geocoder: failing, requestDelay: .zero, defaults: defaults)
+                .relabelLegacyCells(context: ctx)
+            return (ctx, ids)
+        }
+        try? await Task.sleep(for: .milliseconds(300))
+        let afterFailure = await localities(ids, in: ctx)
+        XCTAssertEqual(afterFailure, ["Town 0", "Millburn", "Millburn"])
+        XCTAssertEqual(failing.callCount, 2, "No lookups after the failure this launch")
+        XCTAssertFalse(defaults.bool(forKey: LocalityGeocoder.relabelDoneKey))
+
+        let next = AreaGeocoder()
+        await MainActor.run {
+            LocalityGeocoder(geocoder: next, requestDelay: .zero, defaults: defaults)
+                .relabelLegacyCells(context: ctx)
+        }
+        await waitUntil { defaults.bool(forKey: LocalityGeocoder.relabelDoneKey) }
+        let names = await localities(ids, in: ctx)
+        XCTAssertEqual(names, ["Town 0", "Town 1", "Town 2"])
+        XCTAssertEqual(next.callCount, 2, "The area already done is not asked again")
+    }
+
+    func testRelabelKeepsKnownLabelsWhenTheAnswerHasNone() async {
+        let defaults = makeDefaults()
+        let (ctx, ids) = await MainActor.run {
+            let ctx = makeInMemoryContainer().viewContext
+            let ids = insertLegacyCells(in: ctx, areas: [0])
+            LocalityGeocoder(geocoder: AreaGeocoder(answersBlank: true), requestDelay: .zero, defaults: defaults)
+                .relabelLegacyCells(context: ctx)
+            return (ctx, ids)
+        }
+        await waitUntil { defaults.bool(forKey: LocalityGeocoder.relabelDoneKey) }
+        await MainActor.run {
+            let cell = try? ctx.existingObject(with: ids[0]) as? VisitedCell
+            XCTAssertEqual(cell?.locality, "Millburn")
+            XCTAssertEqual(cell?.state, "Old State")
+            XCTAssertEqual(cell?.country, "Old Country")
+        }
+    }
+
+    /// An answer without a state must not pair the old town's name with a new country.
+    func testRelabelSkipsAnAnswerWithoutAState() async {
+        final class NoStateGeocoder: GeocoderProtocol, @unchecked Sendable {
+            func reverseGeocodeLocation(_ location: CLLocation) async throws -> [CLPlacemark] {
+                [MockPlacemark(locality: "Newtown", country: "New Country")]
+            }
+        }
+        let defaults = makeDefaults()
+        let (ctx, ids) = await MainActor.run {
+            let ctx = makeInMemoryContainer().viewContext
+            let ids = insertLegacyCells(in: ctx, areas: [0])
+            LocalityGeocoder(geocoder: NoStateGeocoder(), requestDelay: .zero, defaults: defaults)
+                .relabelLegacyCells(context: ctx)
+            return (ctx, ids)
+        }
+        await waitUntil { defaults.bool(forKey: LocalityGeocoder.relabelDoneKey) }
+        await MainActor.run {
+            let cell = try? ctx.existingObject(with: ids[0]) as? VisitedCell
+            XCTAssertEqual(cell?.locality, "Millburn")
+            XCTAssertEqual(cell?.state, "Old State")
+            XCTAssertEqual(cell?.country, "Old Country")
+        }
+    }
+
+    /// A reset while a lookup is in flight must not be undone when that lookup finishes.
+    func testResetDuringALookupIsKept() async {
+        final class GatedGeocoder: GeocoderProtocol, @unchecked Sendable {
+            var gate: CheckedContinuation<Void, Never>?
+            let started: XCTestExpectation
+            init(started: XCTestExpectation) { self.started = started }
+            func reverseGeocodeLocation(_ location: CLLocation) async throws -> [CLPlacemark] {
+                await withCheckedContinuation { gate = $0; started.fulfill() }
+                return [MockPlacemark(locality: "Newtown", administrativeArea: "New State")]
+            }
+        }
+        let defaults = makeDefaults()
+        let started = XCTestExpectation(description: "lookup started")
+        let mock = GatedGeocoder(started: started)
+        let (ctx, geocoder, ids) = await MainActor.run {
+            let ctx = makeInMemoryContainer().viewContext
+            let ids = insertLegacyCells(in: ctx, areas: [0])
+            let geocoder = LocalityGeocoder(geocoder: mock, requestDelay: .zero, defaults: defaults)
+            geocoder.relabelLegacyCells(context: ctx)
+            return (ctx, geocoder, ids)
+        }
+        await fulfillment(of: [started], timeout: 5)
+        await MainActor.run { geocoder.resetRelabel() }
+        mock.gate?.resume()
+        await waitUntil { (try? ctx.existingObject(with: ids[0]) as? VisitedCell)?.locality == "Newtown" }
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertFalse(defaults.bool(forKey: LocalityGeocoder.relabelDoneKey))
+        XCTAssertNil(defaults.string(forKey: LocalityGeocoder.relabelCursorKey))
+    }
+
+    /// An imported backup can bring old labels back, so the relabel runs again next launch.
+    func testResetRelabelRunsItAgainOnTheNextLaunch() async {
+        let defaults = makeDefaults()
+        let ctx = await MainActor.run {
+            let ctx = makeInMemoryContainer().viewContext
+            _ = insertLegacyCells(in: ctx, areas: [0])
+            LocalityGeocoder(geocoder: AreaGeocoder(), requestDelay: .zero, defaults: defaults)
+                .relabelLegacyCells(context: ctx)
+            return ctx
+        }
+        await waitUntil { defaults.bool(forKey: LocalityGeocoder.relabelDoneKey) }
+
+        let again = AreaGeocoder()
+        await MainActor.run {
+            LocalityGeocoder(geocoder: AreaGeocoder(), defaults: defaults).resetRelabel()
+            LocalityGeocoder(geocoder: again, requestDelay: .zero, defaults: defaults)
+                .relabelLegacyCells(context: ctx)
+        }
+        await waitUntil { defaults.bool(forKey: LocalityGeocoder.relabelDoneKey) }
+        XCTAssertEqual(again.callCount, 1)
+    }
 }
