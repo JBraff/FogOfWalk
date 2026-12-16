@@ -2,9 +2,9 @@
 import CoreData
 import SwiftUI
 
-/// The production stats sheet over one fictional cell in memory, with a Settings tab that
-/// replaces it, so XCUITest can check the Atlas after a replacement. Never compiled into
-/// Release builds.
+/// The production stats sheet over two fictional cells in memory, in Alder and Cedar, with a
+/// Settings tab that replaces them, so XCUITest can check the Atlas after a replacement.
+/// Never compiled into Release builds.
 struct AtlasReplacementFixture: View {
     static func isRequested(arguments: [String]) -> Bool {
         arguments.contains("-atlas-replacement-fixture")
@@ -18,7 +18,8 @@ struct AtlasReplacementFixture: View {
         desc.type = NSInMemoryStoreType
         container.persistentStoreDescriptions = [desc]
         container.loadPersistentStores { _, error in precondition(error == nil) }
-        insertCell(locality: "Alder", into: container.viewContext)
+        insertCell(locality: "Alder", x: 0, into: container.viewContext)
+        insertCell(locality: "Cedar", x: 1, into: container.viewContext)
         let store = ExplorationStore(container: container)
         store.configure()
         return store
@@ -38,20 +39,22 @@ struct AtlasReplacementFixture: View {
         .environment(Self.landmarkStore)
     }
 
-    /// Swaps the cell for one in another town at the same count, as a backup replacement can.
+    /// Swaps Alder's cell for one in another town at the same count, as a backup replacement can.
     private static func replaceHistory() {
         let context = store.container.viewContext
         for cell in (try? context.fetch(VisitedCell.fetchRequest())) ?? [] {
             context.delete(cell)
         }
-        insertCell(locality: "Birch", into: context)
+        insertCell(locality: "Birch", x: 0, into: context)
+        insertCell(locality: "Cedar", x: 1, into: context)
         store.reloadAfterReplacement()
     }
 
     /// Saves loudly: a failed save would let the test check a state the app never reaches.
-    private static func insertCell(locality: String, into context: NSManagedObjectContext) {
+    private static func insertCell(locality: String, x: Int32, into context: NSManagedObjectContext) {
         let cell = VisitedCell(entity: NSEntityDescription.entity(forEntityName: "VisitedCell", in: context)!,
                                insertInto: context)
+        cell.cellX = x
         cell.cellSizeMeters = kCellSizeMeters
         cell.firstVisited = Date()
         cell.lastVisited = Date()

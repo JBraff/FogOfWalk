@@ -71,8 +71,8 @@ struct DiscoveryStatsView<Settings: View>: View {
     @ViewBuilder
     private func content(for screen: StatsScreen) -> some View {
         switch screen {
-        // An import or Clear Flight Data can remove or change the place an open share image
-        // shows, so the Atlas goes back to its list.
+        // An import or Clear Flight Data can remove or change the places, so the Atlas starts
+        // over from its list.
         case .atlas:    tabStack(.atlas) { AtlasView(model: atlasModel, onNavigate: onNavigate) }
                             .id(store.historyGeneration)
         case .stats:    tabStack(.stats) { statsTab }

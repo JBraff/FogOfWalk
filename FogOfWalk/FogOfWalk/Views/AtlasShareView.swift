@@ -1,10 +1,24 @@
 import SwiftUI
 
-/// A place's share image with a button that hands it to the share sheet.
+/// A place's share image filling the screen on black, opened straight from its Atlas card.
+/// Swiping sideways moves to the next or previous place in the Atlas's order. The image
+/// pinches to zoom, and a tap on it when not zoomed closes the screen. A small bar along the
+/// bottom switches the look, for every place, and offers Share and Show on Map for the place
+/// on screen.
 struct AtlasShareView: View {
     let atlas: Atlas
-    let place: AtlasPlace
-    var onNavigate: ((MapNavigationTarget) -> Void)?
+    /// The places to swipe through.
+    let places: [AtlasPlace]
+    /// Closes this screen and shows the place on the map; nil where there is no map.
+    var onShowOnMap: ((MapNavigationTarget) -> Void)?
+
+    init(atlas: Atlas, places: [AtlasPlace], startingAt place: AtlasPlace,
+         onShowOnMap: ((MapNavigationTarget) -> Void)?) {
+        self.atlas = atlas
+        self.places = places
+        self.onShowOnMap = onShowOnMap
+        _currentID = State(initialValue: place.id)
+    }
 
     private enum Phase {
         case loading
@@ -13,142 +27,177 @@ struct AtlasShareView: View {
         case failed
     }
 
-    @State private var style = AtlasShareStyle.satellite
-    /// What has been made so far, by look.
-    @State private var phases: [AtlasShareStyle: Phase] = [:]
-    /// The image shown full screen, set by tapping the card.
-    @State private var fullScreenImage: FullScreenImage?
-
-    private var phase: Phase { phases[style] ?? .loading }
-
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 16) {
-                Picker("Look", selection: $style) {
-                    ForEach(AtlasShareStyle.choices) { style in
-                        Text(style.title).tag(style)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("atlasShareStyle")
-
-                card
-                    .aspectRatio(AtlasShareCard.size.width / AtlasShareCard.size.height, contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: 18))
-
-                if case .ready(let image, let url) = phase {
-                    if let url {
-                        ShareLink(item: url, preview: SharePreview(place.name, image: Image(uiImage: image))) {
-                            Label("Share", systemImage: "square.and.arrow.up")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-                        .accessibilityIdentifier("atlasShare")
-                    } else {
-                        Text("Couldn\u{2019}t save the image for sharing.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                if let onNavigate {
-                    Button("Show on Map") {
-                        let geometry = localityGeometry(atlas.cellIDs(of: place))
-                        onNavigate(MapNavigationTarget(center: geometry.center, span: geometry.span))
-                    }
-                }
-            }
-            .padding(16)
-        }
-        .navigationTitle(place.name)
-        .navigationBarTitleDisplayMode(.inline)
-        .task(id: style) { await load() }
-        .fullScreenCover(item: $fullScreenImage) { item in
-            AtlasFullScreenImage(image: item.image, name: place.name)
-        }
+    private struct ImageKey: Hashable {
+        let place: String
+        let style: AtlasShareStyle
     }
 
-    @ViewBuilder
-    private var card: some View {
-        switch phase {
-        case .loading:
-            Color(AtlasShareCard.fogColor.withAlphaComponent(1))
-                .overlay { ProgressView().tint(.white) }
-        case .ready(let image, _):
-            Button {
-                fullScreenImage = FullScreenImage(image: image)
-            } label: {
-                Image(uiImage: image)
-                    .resizable()
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Share image for \(place.name)")
-            .accessibilityHint("Shows the image full screen")
-            .accessibilityIdentifier("atlasShareImage")
-        case .failed:
-            Color(AtlasShareCard.fogColor.withAlphaComponent(1))
-                .overlay {
-                    VStack(spacing: 12) {
-                        Text("Couldn\u{2019}t load the map. Check your connection and try again.")
-                            .multilineTextAlignment(.center)
-                            .foregroundStyle(.white)
-                        Button("Try Again") {
-                            Task { await load() }
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(.white)
-                    }
-                    .padding(24)
-                }
-        }
-    }
-
-    /// Runs when the view appears and from Try Again. An image already made is kept.
-    private func load() async {
-        let style = style
-        if case .ready = phases[style] { return }
-        phases[style] = .loading
-        do {
-            let image = try await AtlasShareCard.image(for: place, cells: atlas.cellIDs(of: place), style: style)
-            phases[style] = .ready(image, AtlasShareCard.write(image, named: place.name, style: style))
-        } catch {
-            // Leaving the screen or changing the look cancels the task; that is not a failed download.
-            if !Task.isCancelled { phases[style] = .failed }
-        }
-    }
-}
-
-private struct FullScreenImage: Identifiable {
-    let id = UUID()
-    let image: UIImage
-}
-
-/// A share image filling the screen on black that pinches to zoom. A tap when not zoomed
-/// closes it.
-private struct AtlasFullScreenImage: View {
-    let image: UIImage
-    let name: String
     @Environment(\.dismiss) private var dismiss
+    @State private var style = AtlasShareStyle.choices[0]
+    @State private var currentID: String
+    /// What has been made so far, by place and look.
+    @State private var phases: [ImageKey: Phase] = [:]
+
+    private var place: AtlasPlace { places.first { $0.id == currentID } ?? places[0] }
+    private var phase: Phase { phase(of: place) }
+
+    private func phase(of place: AtlasPlace) -> Phase {
+        phases[ImageKey(place: place.id, style: style)] ?? .loading
+    }
+
+    private var saveFailed: Bool {
+        if case .ready(_, nil) = phase { true } else { false }
+    }
+
+    /// What the loading task depends on: it starts again after a swipe or a change of look.
+    private struct LoadKey: Equatable {
+        let place: String
+        let style: AtlasShareStyle
+    }
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
+        ZStack {
             Color.black.ignoresSafeArea()
-            ZoomableImageView(image: image, accessibilityLabel: "Share image for \(name)") { dismiss() }
-                .ignoresSafeArea()
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .padding(12)
-                    .background(.ultraThinMaterial, in: Circle())
+            TabView(selection: $currentID) {
+                ForEach(places) { place in
+                    page(for: place)
+                        .tag(place.id)
+                }
             }
-            .accessibilityLabel("Close")
-            .accessibilityIdentifier("atlasFullScreenClose")
-            .padding(16)
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .ignoresSafeArea()
         }
+        .overlay(alignment: .topTrailing) { closeButton }
+        .overlay(alignment: .bottom) { controls }
+        .environment(\.colorScheme, .dark)
         .statusBarHidden()
+        .task(id: LoadKey(place: currentID, style: style)) { await loadAround() }
+    }
+
+    /// One place's image, loaded by `loadAround`.
+    @ViewBuilder
+    private func page(for place: AtlasPlace) -> some View {
+        Group {
+            switch phase(of: place) {
+            case .loading:
+                ProgressView()
+                    .tint(.white)
+                    .accessibilityLabel("Loading the image for \(place.name)")
+            case .ready(let image, _):
+                // A new view per look: the zooming view keeps the image it was made with.
+                ZoomableImageView(image: image, accessibilityLabel: "Share image for \(place.name)") { dismiss() }
+                    .id(style)
+            case .failed:
+                VStack(spacing: 12) {
+                    Text("Couldn\u{2019}t load the map. Check your connection and try again.")
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.white)
+                    Button("Try Again") {
+                        Task { await load(place) }
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.white)
+                }
+                .padding(24)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var closeButton: some View {
+        Button {
+            dismiss()
+        } label: {
+            Image(systemName: "xmark")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.white)
+                .padding(12)
+                .background(.ultraThinMaterial, in: Circle())
+        }
+        .accessibilityLabel("Close")
+        .accessibilityIdentifier("atlasFullScreenClose")
+        .padding(16)
+    }
+
+    /// Taps around the bar are absorbed, so a near miss does not close the screen. The bar keeps
+    /// its width while a look loads, so the picker does not move under the finger.
+    private var controls: some View {
+        HStack(spacing: 12) {
+            Picker("Look", selection: $style) {
+                ForEach(AtlasShareStyle.choices) { style in
+                    Text(style.title).tag(style)
+                }
+            }
+            .pickerStyle(.segmented)
+            .fixedSize()
+            .accessibilityIdentifier("atlasShareStyle")
+
+            if case .ready(let image, let url?) = phase {
+                ShareLink(item: url, preview: SharePreview(place.name, image: Image(uiImage: image))) {
+                    controlIcon("square.and.arrow.up")
+                }
+                .accessibilityLabel("Share")
+                .accessibilityIdentifier("atlasShare")
+            } else {
+                // Dimmed while the image loads, and if it could not be saved for sharing.
+                Button {} label: { controlIcon("square.and.arrow.up").opacity(0.4) }
+                    .disabled(true)
+                    .accessibilityLabel("Share")
+                    .accessibilityHint(saveFailed ? "Couldn\u{2019}t save the image for sharing." : "")
+            }
+
+            if let onShowOnMap {
+                Button {
+                    let geometry = localityGeometry(atlas.cellIDs(of: place))
+                    onShowOnMap(MapNavigationTarget(center: geometry.center, span: geometry.span))
+                } label: {
+                    controlIcon("map")
+                }
+                .accessibilityLabel("Show on Map")
+                .accessibilityIdentifier("atlasShowOnMap")
+            }
+        }
+        .padding(8)
+        .background(.ultraThinMaterial, in: Capsule())
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+        .onTapGesture {}
+    }
+
+    private func controlIcon(_ systemName: String) -> some View {
+        Image(systemName: systemName)
+            .font(.body.weight(.semibold))
+            .foregroundStyle(.white)
+            .frame(width: 36, height: 32)
+    }
+
+    /// Makes the image on screen, then those of the places either side, so a swipe usually
+    /// finds its image ready. Images more than two places away are dropped to save memory
+    /// and made again if swiped back to.
+    private func loadAround() async {
+        guard let index = places.firstIndex(where: { $0.id == currentID }) else { return }
+        let near = Set(places[max(0, index - 2)...min(places.count - 1, index + 2)].map(\.id))
+        phases = phases.filter { near.contains($0.key.place) }
+        for neighbour in [index, index + 1, index - 1] where places.indices.contains(neighbour) {
+            await load(places[neighbour])
+            if Task.isCancelled { return }
+        }
+    }
+
+    /// Makes one place's image in the current look, unless it is already made.
+    private func load(_ place: AtlasPlace) async {
+        let key = ImageKey(place: place.id, style: style)
+        if case .ready = phases[key] { return }
+        phases[key] = .loading
+        do {
+            let image = try await AtlasShareCard.image(for: place, cells: atlas.cellIDs(of: place), style: key.style)
+            phases[key] = .ready(image, AtlasShareCard.write(image, named: place.name, placeID: place.id,
+                                                             style: key.style))
+        } catch {
+            // A swipe or a change of look cancels the task; that is not a failed download.
+            if !Task.isCancelled { phases[key] = .failed }
+        }
     }
 }

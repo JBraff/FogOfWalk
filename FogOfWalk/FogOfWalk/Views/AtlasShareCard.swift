@@ -10,8 +10,8 @@ struct AtlasShareCaption: Equatable {
     let detail: String
 }
 
-/// A look for the share image. Prototype: the share screen offers every one, so they can be
-/// compared on real places before one is chosen.
+/// A look for the share image. Prototype: the share screen offers Original and Vivid; Night
+/// and Color stay until the final design settles.
 enum AtlasShareStyle: String, CaseIterable, Identifiable {
     /// The light map under dark blue-grey fog.
     case dusk
@@ -26,13 +26,13 @@ enum AtlasShareStyle: String, CaseIterable, Identifiable {
 
     var id: Self { self }
 
-    /// The looks the share screen offers. Dusk stays for the card thumbnails.
-    static let choices: [AtlasShareStyle] = [.satellite, .satelliteNight, .satelliteVivid, .satelliteColor]
+    /// The looks the share screen offers, the first by default.
+    static let choices: [AtlasShareStyle] = [.satellite, .satelliteVivid]
 
     var title: String {
         switch self {
         case .dusk:           "Dusk"
-        case .satellite:      "Labels"
+        case .satellite:      "Original"
         case .satelliteNight: "Night"
         case .satelliteVivid: "Vivid"
         case .satelliteColor: "Color"
@@ -473,12 +473,19 @@ enum AtlasShareCard {
     // MARK: File
 
     /// Writes the image where the share sheet can read it, named after the place.
-    static func write(_ image: UIImage, named name: String, style: AtlasShareStyle = .dusk) -> URL? {
+    ///
+    /// - Parameter placeID: tells apart places that share a name, such as two cities called
+    ///   Portland, whose images can be open at once.
+    static func write(_ image: UIImage, named name: String, placeID: String = "",
+                      style: AtlasShareStyle = .dusk) -> URL? {
         guard let data = image.jpegData(compressionQuality: 0.9) else { return nil }
-        // A folder per look, so one look's file is not replaced by another's while it is being shared.
+        // A folder per look and place, so one image's file is not replaced by another's while
+        // it is being shared.
+        let placeFolder = placeID.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("AtlasShare", isDirectory: true)
             .appendingPathComponent(style.rawValue, isDirectory: true)
+            .appendingPathComponent(placeFolder, isDirectory: true)
         let safeName = name.components(separatedBy: CharacterSet(charactersIn: "/:\\")).joined(separator: " ")
         let url = directory.appendingPathComponent("\(safeName) - Fog of Walk.jpg")
         do {
