@@ -37,6 +37,12 @@ struct AtlasShareView: View {
     @State private var currentID: String
     /// What has been made so far, by place and look.
     @State private var phases: [ImageKey: Phase] = [:]
+    /// The place images were last made around; after a swipe away from it, loading waits for
+    /// the pager to settle.
+    @State private var loadedPlace: String?
+
+    /// Longer than the pager takes to come to rest after a swipe.
+    static let swipeSettleDelay: Duration = .milliseconds(700)
 
     private var place: AtlasPlace { places.first { $0.id == currentID } ?? places[0] }
     private var phase: Phase { phase(of: place) }
@@ -174,10 +180,17 @@ struct AtlasShareView: View {
     }
 
     /// Makes the image on screen, then those of the places either side, so a swipe usually
-    /// finds its image ready. Images more than two places away are dropped to save memory
-    /// and made again if swiped back to.
+    /// finds its image ready. After a swipe it first waits for the pager to come to rest. Images
+    /// more than two places away are dropped to save memory and made again if swiped back to.
     private func loadAround() async {
         guard let index = places.firstIndex(where: { $0.id == currentID }) else { return }
+        if let loadedPlace, loadedPlace != currentID {
+            // The pager is still settling after the swipe: changing its pages now leaves it
+            // resting part way between two places.
+            try? await Task.sleep(for: Self.swipeSettleDelay)
+            if Task.isCancelled { return }
+        }
+        loadedPlace = currentID
         let near = Set(places[max(0, index - 2)...min(places.count - 1, index + 2)].map(\.id))
         phases = phases.filter { near.contains($0.key.place) }
         for neighbour in [index, index + 1, index - 1] where places.indices.contains(neighbour) {
