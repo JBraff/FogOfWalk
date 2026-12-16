@@ -33,7 +33,7 @@ FogOfWalk/
       LocalityGeocoder.swift         # Reverse-geocodes cells → locality/state/country (CLGeocoder)
       DiscoveryStatsModel.swift      # Stats sheet model: counts, streaks, locality/state/country lists
       USState.swift                  # 50-state normalization for the States list
-      AtlasModel.swift               # Admin-mode atlas prototype: cells grouped into cities, states and countries, all time
+      AtlasModel.swift               # Atlas: cells grouped into cities, states and countries, all time
       BackupService.swift            # Versioned JSON export/import: merge or atomic replace
       FlightData.swift               # Finds past flights from cell dates; removes flight cells and the landmarks only they found
     Services/
@@ -57,8 +57,8 @@ FogOfWalk/
       LandmarkInteractionFixture.swift # Debug-only in-memory map for XCUITest gestures
       LandmarkDetailView.swift       # Sheet for a tapped discovered pin
       StatsView.swift                # Bottom HUD: "N discovered/visited" (tap flips) with a range menu (Today, 7 days, 30 days, Highlight Off), Paused, buttons
-      DiscoveryStatsView.swift       # Stats sheet (Swift Charts); Your Atlas link in admin mode
-      AtlasView.swift                # Atlas prototype screen: sorting summary cards, footprint cards per place
+      DiscoveryStatsView.swift       # Stats sheet: Atlas | Classic switch; the Classic screen (Swift Charts)
+      AtlasView.swift                # Atlas screen (the stats sheet's first): sort picker, footprint cards per place
       AtlasFootprint.swift           # Place-card thumbnails (CG, over a cached map snapshot), atlas colours, place geometry
       AtlasShareCard.swift           # Share image: map snapshot under Dusk fog with a caption (pure CG over MKMapSnapshotter)
       AtlasShareView.swift           # Share image preview with Share and Show on Map
@@ -554,11 +554,17 @@ Tapping a locality row navigates the map through `MapNavigationTarget`. There is
 "% of city explored" feature**: it was removed along with `ExplorationStore.totalCellCount`
 in commit 938ef32, so ignore older docs that describe it.
 
-### Atlas prototype (admin mode)
+### Atlas
 
-With `GridSettings.adminMode` on, the stats sheet shows a **Your Atlas** link above its
-cards; with it off the sheet is unchanged. The atlas is a proof of concept for reworking the
-places lists and for share images, and its design is not final.
+The stats sheet (`DiscoveryStatsView`) has two screens, switched by an **Atlas | Classic**
+segmented picker in its navigation bar (`StatsScreen`). It always opens on the atlas; the
+choice is not remembered. **Classic** is the original stats screen described under
+Discovery Stats, unchanged; its model reads the cells each time Classic is shown. The
+sheet owns the `AtlasModel`, so switching back keeps the atlas, and
+`AtlasModel.loadIfChanged(context:cellCount:)` rereads the cells only when the visited-cell
+count has changed (or the last read failed). A revisit or a newly geocoded label at the same
+count reaches the atlas when the sheet is next opened. The atlas was an admin-mode prototype
+until it became the default for everyone.
 
 `AtlasModel.load(context:)` reads every 50 m `VisitedCell` once into an `Atlas`, which groups
 them into cities, states (the 50 US states through `USState`) and countries (resolved

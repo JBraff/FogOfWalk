@@ -1,16 +1,13 @@
 import SwiftUI
 
-/// Admin-mode prototype of the places part of the stats sheet: the cities, states and
-/// countries explored, as footprint cards that open a share image.
+/// The stats sheet's first screen: the cities, states and countries explored, as footprint
+/// cards that open a share image.
 struct AtlasView: View {
     @Environment(ExplorationStore.self) private var store
 
+    /// Owned by the stats sheet, so switching to the classic screen and back keeps it.
+    let model: AtlasModel
     var onNavigate: ((MapNavigationTarget) -> Void)?
-
-    @State private var model = AtlasModel()
-    /// The visited-cell count the atlas was last read at. Coming back from a share image
-    /// re-runs the task, and rereading every cell is only worth it when something was added.
-    @State private var loadedCellCount: Int?
 
     var body: some View {
         ScrollView {
@@ -22,12 +19,8 @@ struct AtlasView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
-        .navigationTitle("Your Atlas")
-        .navigationBarTitleDisplayMode(.large)
         .task {
-            guard loadedCellCount != store.visitedCellsCache.count else { return }
-            loadedCellCount = store.visitedCellsCache.count
-            model.load(context: store.viewContext)
+            model.loadIfChanged(context: store.viewContext, cellCount: store.visitedCellsCache.count)
         }
     }
 
