@@ -9,9 +9,11 @@ struct AtlasView: View {
     let model: AtlasModel
     var onNavigate: ((MapNavigationTarget) -> Void)?
 
-    /// A place opened full screen, with the atlas its cell positions refer to.
+    /// A place opened full screen, with the places to swipe through and the atlas their cell
+    /// positions refer to.
     private struct OpenPlace: Identifiable {
         let atlas: Atlas
+        let places: [AtlasPlace]
         let place: AtlasPlace
         var id: String { place.id }
     }
@@ -49,7 +51,8 @@ struct AtlasView: View {
                                 historyGeneration: store.historyGeneration)
         }
         .fullScreenCover(item: $openPlace, onDismiss: showPendingTarget) { open in
-            AtlasShareView(atlas: open.atlas, place: open.place, onShowOnMap: onNavigate.map { _ in showOnMap })
+            AtlasShareView(atlas: open.atlas, places: open.places, startingAt: open.place,
+                           onShowOnMap: onNavigate.map { _ in showOnMap })
         }
     }
 
@@ -88,7 +91,7 @@ struct AtlasView: View {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
                 ForEach(model.places) { place in
                     Button {
-                        openPlace = OpenPlace(atlas: model.atlas, place: place)
+                        openPlace = OpenPlace(atlas: model.atlas, places: model.places, place: place)
                     } label: {
                         PlaceCard(place: place, model: model)
                     }

@@ -61,7 +61,7 @@ FogOfWalk/
       AtlasView.swift                # Atlas screen (the stats sheet's first): sort picker, footprint cards per place
       AtlasFootprint.swift           # Place-card thumbnails (CG, over a cached map snapshot), atlas colours, place geometry
       AtlasShareCard.swift           # Share image: map snapshot under Dusk fog with a caption (pure CG over MKMapSnapshotter)
-      AtlasShareView.swift           # Full-screen share image (pinch to zoom) with a look picker, Share and Show on Map
+      AtlasShareView.swift           # Full-screen share images, swiped between places (pinch to zoom), with a look picker, Share and Show on Map
       ZoomableImageView.swift        # Pinch-to-zoom image (UIScrollView) for the full-screen share image
       SettingsView.swift             # Fog style picker, Show Landmarks and Boost Visited Areas switches; Pause When Still switch (normal Fog, admin mode only); Flight Mode status and Clear Flight Data, and the place Relabel progress (admin mode or Study); backup export/import; Study-only "Location Study" section; Version row and Admin Mode switch
       LocationPermissionBanner.swift # Banner for denied location or While Using → Always upgrade
@@ -599,7 +599,12 @@ image's Original look (`AtlasFootprint.style`), drawn by the same `AtlasShareCar
 the clearings and their rim glow the same way. Offline, the plain thumbnail stays.
 
 Tapping a card opens `AtlasShareView` full screen on black straight away, with a spinner
-until the image is ready. `AtlasShareCard.image(for:cells:)` photographs the
+until the image is ready. It is a paged `TabView` over the places in the Atlas's current
+order, so swiping sideways moves to the next or previous place. After each swipe or change
+of look it makes the image on screen, then those either side, so the next swipe usually
+finds its image ready; images more than two places away are dropped to save memory. Each
+place's file goes in its own folder, so places that share a name do not overwrite each
+other's. `AtlasShareCard.image(for:cells:)` photographs the
 light map with `MKMapSnapshotter` (it needs the network) and `render` draws over it: dark
 translucent Dusk fog with a cloud texture, a clearing per visited cell, and a caption with
 the place's name, areas, square kilometres, state and city counts and first-visit month.
@@ -717,8 +722,8 @@ rim glow. The first look, Dusk, is no longer offered either. Card thumbnails use
   production storage, preferences and location services. The system file picker is not
   automated by this fixture.
 - **Atlas after an import:** `StatsSheetTabsTests` uses the Debug-only
-  `-atlas-replacement-fixture`: the production stats sheet over one fictional cell in memory,
-  with a stand-in Settings tab that swaps it for another town at the same count. The launch
+  `-atlas-replacement-fixture`: the production stats sheet over two fictional cells (Alder and Cedar) in memory,
+  with a stand-in Settings tab that swaps Alder for another town at the same count. The launch
   gate skips production services; the fixture is excluded from Release builds.
 - **Hosted tests:** unit tests run inside `Fog-Of-Walk.app`, so `FogOfWalkApp.init` (real Core Data
   store, real `CLLocationManager`) runs first. A few tests touch `UserDefaults.standard`: the

@@ -1,13 +1,24 @@
 import SwiftUI
 
 /// A place's share image filling the screen on black, opened straight from its Atlas card.
-/// It pinches to zoom, and a tap on the image when not zoomed closes it. A small bar along the
-/// bottom switches the look and offers Share and Show on Map.
+/// Swiping sideways moves to the next or previous place in the Atlas's order. The image
+/// pinches to zoom, and a tap on it when not zoomed closes the screen. A small bar along the
+/// bottom switches the look, for every place, and offers Share and Show on Map for the place
+/// on screen.
 struct AtlasShareView: View {
     let atlas: Atlas
-    let place: AtlasPlace
+    /// The places to swipe through.
+    let places: [AtlasPlace]
     /// Closes this screen and shows the place on the map; nil where there is no map.
     var onShowOnMap: ((MapNavigationTarget) -> Void)?
+
+    init(atlas: Atlas, places: [AtlasPlace], startingAt place: AtlasPlace,
+         onShowOnMap: ((MapNavigationTarget) -> Void)?) {
+        self.atlas = atlas
+        self.places = places
+        self.onShowOnMap = onShowOnMap
+        _currentID = State(initialValue: place.id)
+    }
 
     private enum Phase {
         case loading
@@ -16,54 +27,81 @@ struct AtlasShareView: View {
         case failed
     }
 
+    private struct ImageKey: Hashable {
+        let place: String
+        let style: AtlasShareStyle
+    }
+
     @Environment(\.dismiss) private var dismiss
     @State private var style = AtlasShareStyle.choices[0]
-    /// What has been made so far, by look.
-    @State private var phases: [AtlasShareStyle: Phase] = [:]
+    @State private var currentID: String
+    /// What has been made so far, by place and look.
+    @State private var phases: [ImageKey: Phase] = [:]
 
-    private var phase: Phase { phases[style] ?? .loading }
+    private var place: AtlasPlace { places.first { $0.id == currentID } ?? places[0] }
+    private var phase: Phase { phase(of: place) }
+
+    private func phase(of place: AtlasPlace) -> Phase {
+        phases[ImageKey(place: place.id, style: style)] ?? .loading
+    }
 
     private var saveFailed: Bool {
         if case .ready(_, nil) = phase { true } else { false }
     }
 
+    /// What the loading task depends on: it starts again after a swipe or a change of look.
+    private struct LoadKey: Equatable {
+        let place: String
+        let style: AtlasShareStyle
+    }
+
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            content
+            TabView(selection: $currentID) {
+                ForEach(places) { place in
+                    page(for: place)
+                        .tag(place.id)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .ignoresSafeArea()
         }
         .overlay(alignment: .topTrailing) { closeButton }
         .overlay(alignment: .bottom) { controls }
         .environment(\.colorScheme, .dark)
         .statusBarHidden()
-        .task(id: style) { await load() }
+        .task(id: LoadKey(place: currentID, style: style)) { await loadAround() }
     }
 
+    /// One place's image, loaded by `loadAround`.
     @ViewBuilder
-    private var content: some View {
-        switch phase {
-        case .loading:
-            ProgressView()
-                .tint(.white)
-                .accessibilityLabel("Loading the image for \(place.name)")
-        case .ready(let image, _):
-            // A new view per look: the zooming view keeps the image it was made with.
-            ZoomableImageView(image: image, accessibilityLabel: "Share image for \(place.name)") { dismiss() }
-                .id(style)
-                .ignoresSafeArea()
-        case .failed:
-            VStack(spacing: 12) {
-                Text("Couldn\u{2019}t load the map. Check your connection and try again.")
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.white)
-                Button("Try Again") {
-                    Task { await load() }
+    private func page(for place: AtlasPlace) -> some View {
+        Group {
+            switch phase(of: place) {
+            case .loading:
+                ProgressView()
+                    .tint(.white)
+                    .accessibilityLabel("Loading the image for \(place.name)")
+            case .ready(let image, _):
+                // A new view per look: the zooming view keeps the image it was made with.
+                ZoomableImageView(image: image, accessibilityLabel: "Share image for \(place.name)") { dismiss() }
+                    .id(style)
+            case .failed:
+                VStack(spacing: 12) {
+                    Text("Couldn\u{2019}t load the map. Check your connection and try again.")
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.white)
+                    Button("Try Again") {
+                        Task { await load(place) }
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.white)
                 }
-                .buttonStyle(.bordered)
-                .tint(.white)
+                .padding(24)
             }
-            .padding(24)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var closeButton: some View {
@@ -135,18 +173,31 @@ struct AtlasShareView: View {
             .frame(width: 36, height: 32)
     }
 
-    /// Runs when the view appears, when the look changes and from Try Again. An image already
-    /// made is kept.
-    private func load() async {
-        let style = style
-        if case .ready = phases[style] { return }
-        phases[style] = .loading
+    /// Makes the image on screen, then those of the places either side, so a swipe usually
+    /// finds its image ready. Images more than two places away are dropped to save memory
+    /// and made again if swiped back to.
+    private func loadAround() async {
+        guard let index = places.firstIndex(where: { $0.id == currentID }) else { return }
+        let near = Set(places[max(0, index - 2)...min(places.count - 1, index + 2)].map(\.id))
+        phases = phases.filter { near.contains($0.key.place) }
+        for neighbour in [index, index + 1, index - 1] where places.indices.contains(neighbour) {
+            await load(places[neighbour])
+            if Task.isCancelled { return }
+        }
+    }
+
+    /// Makes one place's image in the current look, unless it is already made.
+    private func load(_ place: AtlasPlace) async {
+        let key = ImageKey(place: place.id, style: style)
+        if case .ready = phases[key] { return }
+        phases[key] = .loading
         do {
-            let image = try await AtlasShareCard.image(for: place, cells: atlas.cellIDs(of: place), style: style)
-            phases[style] = .ready(image, AtlasShareCard.write(image, named: place.name, style: style))
+            let image = try await AtlasShareCard.image(for: place, cells: atlas.cellIDs(of: place), style: key.style)
+            phases[key] = .ready(image, AtlasShareCard.write(image, named: place.name, placeID: place.id,
+                                                             style: key.style))
         } catch {
-            // Closing the screen or changing the look cancels the task; that is not a failed download.
-            if !Task.isCancelled { phases[style] = .failed }
+            // A swipe or a change of look cancels the task; that is not a failed download.
+            if !Task.isCancelled { phases[key] = .failed }
         }
     }
 }

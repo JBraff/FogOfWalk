@@ -153,6 +153,15 @@ final class AtlasShareCardTests: XCTestCase {
         XCTAssertEqual(Set(urls.map(\.lastPathComponent)), ["Springfield - Fog of Walk.jpg"])
     }
 
+    func testPlacesThatShareANameWriteTheirOwnFiles() throws {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 5)).image { _ in }
+        let oregon = try XCTUnwrap(AtlasShareCard.write(image, named: "Portland", placeID: "cities/Portland|OR|US"))
+        let maine = try XCTUnwrap(AtlasShareCard.write(image, named: "Portland", placeID: "cities/Portland|ME|US"))
+        XCTAssertNotEqual(oregon, maine)
+        XCTAssertEqual(oregon.lastPathComponent, "Portland - Fog of Walk.jpg")
+        XCTAssertEqual(maine.lastPathComponent, "Portland - Fog of Walk.jpg")
+    }
+
     func testRegionalImagesGetLargerClearings() {
         XCTAssertGreaterThan(AtlasShareCard.clearingRadius(cellSize: 0.1),
                              AtlasShareCard.clearingRadius(cellSize: 1))

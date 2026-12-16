@@ -473,12 +473,19 @@ enum AtlasShareCard {
     // MARK: File
 
     /// Writes the image where the share sheet can read it, named after the place.
-    static func write(_ image: UIImage, named name: String, style: AtlasShareStyle = .dusk) -> URL? {
+    ///
+    /// - Parameter placeID: tells apart places that share a name, such as two cities called
+    ///   Portland, whose images can be open at once.
+    static func write(_ image: UIImage, named name: String, placeID: String = "",
+                      style: AtlasShareStyle = .dusk) -> URL? {
         guard let data = image.jpegData(compressionQuality: 0.9) else { return nil }
-        // A folder per look, so one look's file is not replaced by another's while it is being shared.
+        // A folder per look and place, so one image's file is not replaced by another's while
+        // it is being shared.
+        let placeFolder = placeID.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("AtlasShare", isDirectory: true)
             .appendingPathComponent(style.rawValue, isDirectory: true)
+            .appendingPathComponent(placeFolder, isDirectory: true)
         let safeName = name.components(separatedBy: CharacterSet(charactersIn: "/:\\")).joined(separator: " ")
         let url = directory.appendingPathComponent("\(safeName) - Fog of Walk.jpg")
         do {

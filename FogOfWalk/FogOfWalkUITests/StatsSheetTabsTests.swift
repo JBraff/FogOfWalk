@@ -61,7 +61,8 @@ final class StatsSheetTabsTests: XCTestCase {
         XCTAssertTrue(alder.waitForExistence(timeout: 10))
         alder.tap()
 
-        let fullScreen = app.images["atlasFullScreenImage"]
+        // The pager also makes the page beside the one on screen, so each image is found by its place.
+        let fullScreen = fullScreenImage(of: "Alder", in: app)
         XCTAssertTrue(fullScreen.waitForExistence(timeout: 30), "Tapping a place must show its image full screen")
         XCTAssertTrue(app.buttons["atlasShare"].exists, "Share must be offered with the image")
 
@@ -92,8 +93,28 @@ final class StatsSheetTabsTests: XCTestCase {
 
         alder.tap()
         XCTAssertTrue(fullScreen.waitForExistence(timeout: 5))
+        let cedar = fullScreenImage(of: "Cedar", in: app)
+        fullScreen.swipeLeft()
+        XCTAssertTrue(cedar.waitForExistence(timeout: 30), "Swiping left must show the next place")
+        XCTAssertTrue(waitForHittable(cedar), "The next place must be on screen")
+        cedar.swipeRight()
+        XCTAssertTrue(waitForHittable(fullScreen), "Swiping right must go back to the first place")
+
         app.buttons["atlasShowOnMap"].tap()
         XCTAssertTrue(fullScreen.waitForNonExistence(timeout: 5), "Show on Map must close the image")
+    }
+
+    @MainActor
+    private func fullScreenImage(of place: String, in app: XCUIApplication) -> XCUIElement {
+        app.images.matching(NSPredicate(format: "identifier == 'atlasFullScreenImage' AND label == %@",
+                                        "Share image for \(place)")).firstMatch
+    }
+
+    @MainActor
+    private func waitForHittable(_ element: XCUIElement) -> Bool {
+        XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"),
+                                                         object: element)],
+                         timeout: 5) == .completed
     }
 
     @MainActor
