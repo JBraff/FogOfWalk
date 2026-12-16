@@ -2,7 +2,6 @@ import SwiftUI
 
 struct StatsView: View {
     @Environment(ExplorationStore.self)  private var store
-    @Environment(LocationService.self)   private var locationService
     @Environment(GridSettings.self)      private var gridSettings
     @Binding var showStats: Bool
 
@@ -34,12 +33,6 @@ struct StatsView: View {
             }
 
             Spacer()
-
-            if locationService.isPaused {
-                Label("Paused", systemImage: "pause.circle")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-            }
 
             // Opens the sheet with the Atlas, Stats and Settings tabs.
             Button { showStats = true } label: {

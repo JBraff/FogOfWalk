@@ -58,7 +58,7 @@ FogOfWalk/
       LandmarkAnnotationView.swift   # Lightweight annotations + reusable fixed-size discovered pins / inert "?" hints
       LandmarkInteractionFixture.swift # Debug-only in-memory map for XCUITest gestures
       LandmarkDetailView.swift       # Sheet for a tapped discovered pin
-      StatsView.swift                # Bottom HUD: "N discovered/visited" (tap flips) with a range menu (Today, 7 days, 30 days, Highlight Off), Paused, the button that opens the stats sheet
+      StatsView.swift                # Bottom HUD: "N discovered/visited" (tap flips) with a range menu (Today, 7 days, 30 days, Highlight Off) and the button that opens the stats sheet
       DiscoveryStatsView.swift       # Stats sheet: Atlas, Stats and Settings tabs; the Stats screen (Swift Charts)
       AtlasView.swift                # Atlas screen (the stats sheet's first): sort picker, footprint cards per place
       AtlasFootprint.swift           # Place-card thumbnails (CG, over a cached map snapshot), atlas colours, place geometry
@@ -247,8 +247,9 @@ The setting lives on `LocationService`, not `GridSettings`, because the source m
 at launch before any view exists. Settings shows the switch only in admin mode; without it,
 `AppServices` calls `restorePauseWhenStillDefault` first, so it stays on.
 
-The HUD's **Paused** label appears when the live source reports stationary, in either
-identity, or when Study consumers are stopped. Legacy never pauses.
+`isPaused` is true when the live source reports stationary, in either identity, or when Study
+consumers are stopped. Legacy never pauses. The HUD does not show it; Settings explains a pause
+through `pauseWhenStillStatus`.
 
 ### Coordinate system
 
