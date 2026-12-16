@@ -67,6 +67,16 @@ final class GridSettingsTests: XCTestCase {
         }
     }
 
+    func testRelabelStatusText() async {
+        await MainActor.run {
+            XCTAssertEqual(SettingsView.relabelStatusText(.waiting), "Not started")
+            XCTAssertEqual(SettingsView.relabelStatusText(.running(done: 340, total: 1200)),
+                           "Running, 340 of \(1200.formatted()) areas")
+            XCTAssertEqual(SettingsView.relabelStatusText(.stopped(done: 2, total: 3)), "Paused, 2 of 3 areas")
+            XCTAssertEqual(SettingsView.relabelStatusText(.done), "Done")
+        }
+    }
+
     func testSlowTapStartsTheCountAgain() async {
         await MainActor.run {
             var unlock = AdminUnlock()

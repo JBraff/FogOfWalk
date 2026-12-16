@@ -1060,6 +1060,37 @@ final class LocalityGeocoderTests: XCTestCase {
         XCTAssertNil(defaults.string(forKey: LocalityGeocoder.relabelCursorKey))
     }
 
+    /// Admin Mode shows how far the relabel has got, counting areas done on earlier launches.
+    func testRelabelStatusReportsProgressAcrossLaunches() async {
+        let defaults = makeDefaults()
+        let failing = AreaGeocoder(failing: [2])
+        let (ctx, first) = await MainActor.run {
+            let ctx = makeInMemoryContainer().viewContext
+            _ = insertLegacyCells(in: ctx, areas: [0, 1, 2])
+            let geocoder = LocalityGeocoder(geocoder: failing, requestDelay: .zero, defaults: defaults)
+            XCTAssertEqual(geocoder.relabelStatus, .waiting)
+            geocoder.relabelLegacyCells(context: ctx)
+            XCTAssertEqual(geocoder.relabelStatus, .running(done: 0, total: 3))
+            return (ctx, geocoder)
+        }
+        await waitUntil { first.relabelStatus == .stopped(done: 1, total: 3) }
+
+        let next = await MainActor.run {
+            let geocoder = LocalityGeocoder(geocoder: AreaGeocoder(), requestDelay: .zero, defaults: defaults)
+            geocoder.relabelLegacyCells(context: ctx)
+            XCTAssertEqual(geocoder.relabelStatus, .running(done: 1, total: 3))
+            return geocoder
+        }
+        await waitUntil { next.relabelStatus == .done }
+
+        await MainActor.run {
+            let later = LocalityGeocoder(geocoder: AreaGeocoder(), defaults: defaults)
+            XCTAssertEqual(later.relabelStatus, .done)
+            later.resetRelabel()
+            XCTAssertEqual(later.relabelStatus, .waiting)
+        }
+    }
+
     /// An imported backup can bring old labels back, so the relabel runs again next launch.
     func testResetRelabelRunsItAgainOnTheNextLaunch() async {
         let defaults = makeDefaults()

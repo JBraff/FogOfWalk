@@ -136,6 +136,15 @@ struct SettingsView: View {
                             onRemove: removeFlights,
                             onCancel: { self.flightScan = nil })
                     }
+
+                    Section {
+                        LabeledContent("Relabel", value: Self.relabelStatusText(geocoder.relabelStatus))
+                            .accessibilityIdentifier("relabelStatus")
+                    } header: {
+                        Text("Places")
+                    } footer: {
+                        Text("Looks up every place labelled before 500 m areas again, while the app is open, at most one area every 2 seconds and only after newly walked squares are named. A failed lookup, usually Apple's limit, pauses it until the next launch. Replacing from a backup, or merging one that adds squares, starts it over on the next launch.")
+                    }
                 }
 
                 Section {
@@ -277,6 +286,15 @@ struct SettingsView: View {
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter
     }()
+
+    static func relabelStatusText(_ status: LocalityGeocoder.RelabelStatus) -> String {
+        switch status {
+        case .waiting: "Not started"
+        case .running(let done, let total): "Running, \(done.formatted()) of \(total.formatted()) areas"
+        case .stopped(let done, let total): "Paused, \(done.formatted()) of \(total.formatted()) areas"
+        case .done: "Done"
+        }
+    }
 
     private static var versionText: String {
         let info = Bundle.main.infoDictionary
