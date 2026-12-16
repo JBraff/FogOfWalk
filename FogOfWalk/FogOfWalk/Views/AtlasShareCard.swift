@@ -193,16 +193,9 @@ enum AtlasShareCard {
             let a = snapshot.point(for: bounds.min), b = snapshot.point(for: bounds.max)
             cellSize = max(abs(b.x - a.x), abs(b.y - a.y))
         }
-        // Rings wholly outside the image are left out.
-        var outline: [[CGPoint]] = []
-        if let border, border.isOutlined {
-            for (ring, box) in zip(border.rings, border.ringBoxes) where box.intersects(rect) {
-                outline.append(ring.map { snapshot.point(for: $0.coordinate) })
-            }
-        }
         return render(map: adjusted(snapshot.image, saturation: style.foggedSaturation), clearedMap: cleared,
                       cellPoints: cells.map { snapshot.point(for: GridMath.center(for: $0)) },
-                      cellSize: cellSize, outline: outline, caption: caption(for: place), style: style)
+                      cellSize: cellSize, caption: caption(for: place), style: style)
     }
 
     private static func snapshot(of rect: MKMapRect, map: AtlasShareStyle.Map) async throws -> MKMapSnapshotter.Snapshot {
@@ -248,10 +241,8 @@ enum AtlasShareCard {
     ///   - clearedMap: a different picture of the same ground to show in the clearings.
     ///   - cellPoints: centres of the place's cells in the image's points.
     ///   - cellSize: side of one cell in the image's points.
-    ///   - outline: the place's border as closed rings in the image's points, drawn over the fog.
     static func render(map: UIImage?, clearedMap: UIImage? = nil, cellPoints: [CGPoint], cellSize: CGFloat,
-                       outline: [[CGPoint]] = [], caption: AtlasShareCaption,
-                       style: AtlasShareStyle = .dusk) -> UIImage {
+                       caption: AtlasShareCaption, style: AtlasShareStyle = .dusk) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
         format.opaque = true
@@ -275,7 +266,6 @@ enum AtlasShareCard {
                 context.endTransparencyLayer()
             }
             drawFog(over: cellPoints, cellSize: cellSize, in: bounds, context: context, style: style)
-            draw(outline, context: context)
             draw(caption, in: bounds, context: context)
         }
     }
@@ -437,28 +427,6 @@ enum AtlasShareCard {
                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage()
         }
     }()
-
-    // MARK: Outline
-
-    static let outlineColor = UIColor(white: 1, alpha: 0.7)
-    static let outlineWidth: CGFloat = 1.25
-
-    /// A thin light line with a soft dark edge, so it shows over sea, land and satellite.
-    private static func draw(_ outline: [[CGPoint]], context: CGContext) {
-        guard !outline.isEmpty else { return }
-        context.saveGState()
-        defer { context.restoreGState() }
-        for ring in outline where ring.count > 1 {
-            context.move(to: ring[0])
-            ring.dropFirst().forEach { context.addLine(to: $0) }
-            context.closePath()
-        }
-        context.setLineJoin(.round)
-        context.setLineWidth(outlineWidth)
-        context.setStrokeColor(outlineColor.cgColor)
-        context.setShadow(offset: .zero, blur: 3, color: UIColor(white: 0, alpha: 0.6).cgColor)
-        context.strokePath()
-    }
 
     // MARK: Caption
 

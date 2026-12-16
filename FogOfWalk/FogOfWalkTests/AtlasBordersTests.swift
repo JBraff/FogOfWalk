@@ -82,16 +82,6 @@ final class AtlasBordersTests: XCTestCase {
                       "Not French Guiana or Corsica")
     }
 
-    func testOnlyBordersTheDataDrawsWellAreOutlined() throws {
-        let named = { (name: String) in
-            try XCTUnwrap(AtlasBorders.bundled.first { $0.level == .countries && $0.name == name })
-        }
-        XCTAssertFalse(try named("Monaco").isOutlined, "Natural Earth's Monaco is coarser than Monaco")
-        XCTAssertFalse(try named("Vatican").isOutlined)
-        XCTAssertTrue(try named("Liechtenstein").isOutlined)
-        XCTAssertTrue(try named("France").isOutlined)
-    }
-
     func testDamagedDataIsRejected() {
         XCTAssertNil(AtlasBorders.borders(from: Data("nope".utf8)))
         var truncated = Data("FWB1".utf8)

@@ -21,17 +21,6 @@ struct AtlasBorder {
 
     var box: MKMapRect { ringBoxes.reduce(MKMapRect.null) { $0.union($1) } }
 
-    /// Below this width the data is coarser than the place itself (Natural Earth draws
-    /// Monaco nearly twice its size, over French towns), so the border frames the image but
-    /// is not drawn.
-    static let smallestOutlinedMeters = 10_000.0
-
-    /// Whether the outline is accurate enough to draw.
-    var isOutlined: Bool {
-        let main = ringBoxes[mainRing]
-        return main.origin.distance(to: MKMapPoint(x: main.maxX, y: main.maxY)) >= Self.smallestOutlinedMeters
-    }
-
     /// How far away a border's main ring may be and still be framed with the ground walked:
     /// Corsica is shown with mainland France, but Hawaii is not shown with the lower 48.
     static let mainRingReachMeters = 500_000.0
