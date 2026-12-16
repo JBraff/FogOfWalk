@@ -62,7 +62,7 @@ FogOfWalk/
       DiscoveryStatsView.swift       # Stats sheet: Atlas, Stats and Settings tabs; the Stats screen (Swift Charts)
       AtlasView.swift                # Atlas screen (the stats sheet's first): sort picker, footprint cards per place
       AtlasFootprint.swift           # Place-card thumbnails (CG, over a cached map snapshot), atlas colours, place geometry
-      AtlasShareCard.swift           # Share image: map snapshot under Dusk fog with a caption (pure CG over MKMapSnapshotter)
+      AtlasShareCard.swift           # Share image: map snapshot under fog with a caption (pure CG over MKMapSnapshotter)
       AtlasShareView.swift           # Full-screen share images, swiped between places (pinch to zoom), with a look picker, Share and Show on Map
       ZoomableImageView.swift        # Pinch-to-zoom image (UIScrollView) for the full-screen share image
       SettingsView.swift             # Fog style picker, Show Landmarks and Boost Visited Areas switches; Pause When Still switch (normal Fog, admin mode only); Flight Mode status and Clear Flight Data, and the place Relabel progress (admin mode or Study); backup export/import; Study-only "Location Study" section; Version row and Admin Mode switch
@@ -612,8 +612,8 @@ page's views made the pager redraw the page on screen with a fade, and while it 
 after a swipe, stop part way between two places. Each
 place's file goes in its own folder, so places that share a name do not overwrite each
 other's. `AtlasShareCard.image(for:cells:)` photographs the
-light map with `MKMapSnapshotter` (it needs the network) and `render` draws over it: dark
-translucent Dusk fog with a cloud texture, a clearing per visited cell, and a caption with
+look's satellite map with `MKMapSnapshotter` (it needs the network) and `render` draws over it: dark
+translucent fog with a cloud texture and a rim glow, a clearing per visited cell, and a caption with
 the place's name, areas, square kilometres, state and city counts and first-visit month.
 The image takes whichever of four shapes the framed ground covers most of
 (`size(forGroundAspect:)`, `coverage(groundAspect:size:)`): 9:16 at 1080 × 1920 (`tallSize`) for
@@ -654,14 +654,12 @@ small bar along the bottom holds the look picker, Share and Show on Map. Show on
 the stats lists' `localityGeometry`; it closes the image first and `AtlasView` sends the
 map there once it has gone.
 
-While the look is being chosen, the full-screen image offers two satellite
-`AtlasShareStyle`s and makes an image per look on demand: Original (the hybrid map under
-fog, the default) and Vivid (near-black fog, richer colour in the clearings). Night (the
-night map under fog, satellite in the clearings) and Color (black and white under the fog,
-colour where explored) are no longer offered but stay in the code until the design settles.
-A look names the map under the fog, the map in the clearings (a second snapshot when they
-differ), each one's colour strength (`adjusted`, Core Image), the fog colour and an optional
-rim glow. The first look, Dusk, is no longer offered either. Card thumbnails use Original.
+The full-screen image offers two `AtlasShareStyle` looks and makes an image per look on
+demand: Original (the hybrid map, satellite with names, under dark blue fog; the default) and
+Vivid (satellite pictures alone under near-black fog, with richer colour in the clearings).
+A look names its map, the colour strength in the clearings (`adjusted`, Core Image; the
+clearings get a picture of their own only when it differs), the fog colour and the rim glow.
+Card thumbnails use Original.
 
 ## Implementation details
 

@@ -36,7 +36,7 @@ struct AtlasShareView: View {
     @Environment(\.dismiss) private var dismiss
     /// Wider than tall, matching where `ZoomableImageView` fits the image to the full height.
     @State private var isLandscape = false
-    @State private var style = AtlasShareStyle.choices[0]
+    @State private var style = AtlasShareStyle.allCases[0]
     @State private var currentID: String
     /// What has been made so far, by place and look.
     @State private var phases: [ImageKey: Phase] = [:]
@@ -148,7 +148,7 @@ struct AtlasShareView: View {
     private var controls: some View {
         HStack(spacing: 12) {
             Picker("Look", selection: $style) {
-                ForEach(AtlasShareStyle.choices) { style in
+                ForEach(AtlasShareStyle.allCases) { style in
                     Text(style.title).tag(style)
                 }
             }
