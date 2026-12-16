@@ -17,6 +17,17 @@ extension CLGeocoder: GeocoderProtocol {}
 @Observable
 final class LocalityGeocoder {
 
+    /// Progress of `relabelLegacyCells`, shown in Admin Mode settings.
+    enum RelabelStatus: Equatable {
+        /// Not started this launch; it starts at launch, so after a reset it waits for the next one.
+        case waiting
+        /// `done` of `total` labelled areas looked up again, counting earlier launches.
+        case running(done: Int, total: Int)
+        /// A failed lookup ended it for this launch; the next launch carries on.
+        case stopped(done: Int, total: Int)
+        case done
+    }
+
     // MARK: - Private types
 
     private struct PendingCluster {
@@ -78,6 +89,7 @@ final class LocalityGeocoder {
     @ObservationIgnored private var hasStartedRelabel = false
     /// Advanced by `resetRelabel`, so a lookup already in flight does not record progress.
     @ObservationIgnored private var relabelGeneration = 0
+    private(set) var relabelStatus: RelabelStatus
 
     /// Maximum number of pending clusters, so the queue cannot grow unboundedly when many
     /// cells are untagged. Backfill may fill it, but a newly walked cell then displaces the
@@ -108,6 +120,7 @@ final class LocalityGeocoder {
          defaults: UserDefaults = .standard, onSaveFailure: ((Error) -> Void)? = nil) {
         self.geocoder = geocoder
         self.defaults = defaults
+        relabelStatus = defaults.bool(forKey: Self.relabelDoneKey) ? .done : .waiting
         self.requestDelay = requestDelay
         self.onSaveFailure = onSaveFailure
     }
@@ -197,16 +210,22 @@ final class LocalityGeocoder {
 
         let cursor = defaults.string(forKey: Self.relabelCursorKey).flatMap(BucketKey.init)
         var buckets: [BucketKey: [VisitedCell]] = [:]
+        var doneKeys: Set<BucketKey> = []
         for cell in cells {
             let key = BucketKey(GridMath.center(for: CellID(x: cell.cellX, y: cell.cellY)))
             // Areas walked after the cursor's was done were labelled at 500 m already.
-            if let cursor, key <= cursor { continue }
+            if let cursor, key <= cursor {
+                doneKeys.insert(key)
+                continue
+            }
             buckets[key, default: []].append(cell)
         }
         guard !buckets.isEmpty else {
             defaults.set(true, forKey: Self.relabelDoneKey)
+            relabelStatus = .done
             return
         }
+        relabelStatus = .running(done: doneKeys.count, total: doneKeys.count + buckets.count)
         relabelQueue = buckets.keys.sorted().map { key in
             let group = buckets[key]!
             return PendingCluster(coord: GridMath.center(for: CellID(x: group[0].cellX, y: group[0].cellY)),
@@ -222,6 +241,7 @@ final class LocalityGeocoder {
         defaults.removeObject(forKey: Self.relabelDoneKey)
         relabelQueue.removeAll()
         relabelGeneration += 1
+        relabelStatus = .waiting
     }
 
     /// The trimmed country name, or nil for a missing, blank, or legacy "Unknown" label.
@@ -254,10 +274,18 @@ final class LocalityGeocoder {
             if cluster.isRelabel, generation == relabelGeneration {
                 if succeeded {
                     defaults.set(cluster.bucket.description, forKey: Self.relabelCursorKey)
-                    if relabelQueue.isEmpty { defaults.set(true, forKey: Self.relabelDoneKey) }
+                    if relabelQueue.isEmpty {
+                        defaults.set(true, forKey: Self.relabelDoneKey)
+                        relabelStatus = .done
+                    } else if case .running(let done, let total) = relabelStatus {
+                        relabelStatus = .running(done: done + 1, total: total)
+                    }
                 } else {
                     // Often Apple's rate limit; the next launch carries on from the cursor.
                     relabelQueue.removeAll()
+                    if case .running(let done, let total) = relabelStatus {
+                        relabelStatus = .stopped(done: done, total: total)
+                    }
                 }
             }
             // The delay paces requests to Apple; a cluster answered from the cache made none.

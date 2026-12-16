@@ -62,7 +62,7 @@ FogOfWalk/
       AtlasFootprint.swift           # Place-card thumbnails (CG, over a cached map snapshot), atlas colours, place geometry
       AtlasShareCard.swift           # Share image: map snapshot under Dusk fog with a caption (pure CG over MKMapSnapshotter)
       AtlasShareView.swift           # Share image preview with Share and Show on Map
-      SettingsView.swift             # Fog style picker, Show Landmarks and Boost Visited Areas switches; Pause When Still switch (normal Fog, admin mode only); Flight Mode status and Clear Flight Data (admin mode or Study); backup export/import; Study-only "Location Study" section; Version row and Admin Mode switch
+      SettingsView.swift             # Fog style picker, Show Landmarks and Boost Visited Areas switches; Pause When Still switch (normal Fog, admin mode only); Flight Mode status and Clear Flight Data, and the place Relabel progress (admin mode or Study); backup export/import; Study-only "Location Study" section; Version row and Admin Mode switch
       LocationPermissionBanner.swift # Banner for denied location or While Using → Always upgrade
   FogOfWalkTests/                    # XCTest unit tests: roughly one <Type>Tests.swift per production type, plus
                                      # FogOfWalkTests.swift (GridMath) and StudyTrackingControlTests.swift (Study OFF)
@@ -98,13 +98,13 @@ overrides are in [`SETUP.md`](../SETUP.md) section 3.
 ### Admin mode
 
 Other people use Normal Fog, so Settings hides the owner's experimental and cleanup
-controls, Battery and Flights, unless `GridSettings.adminMode` is on. Seven taps on the
+controls, Battery, Flights and Places, unless `GridSettings.adminMode` is on. Seven taps on the
 Version row at the bottom of Settings, each within two seconds of the last
 (`AdminUnlock`), turn it on, and an Admin Mode switch then appears there to turn it off. It
 is stored only on that phone and is not access control. Without admin mode, hidden settings
 keep their defaults: each launch removes the saved Pause When Still choice before
 `LocationService` reads it, and turning admin mode off switches it back on. The Study app
-always shows Flights.
+always shows Flights and Places.
 
 Study diagnostic files retain their seven-day limit, including an active capture
 left idle across launches. If the saved capture file has expired or was removed,
@@ -682,7 +682,9 @@ rim glow. The first look, Dusk, is no longer offered there. Card thumbnails use 
   about 50 a minute), and stores the last area done (`localityRelabel.cursor`) so later
   launches carry on; a failed lookup ends it for that launch. `localityRelabel.done` marks
   it finished. A backup Replace, or a Merge that adds cells, clears both, since the file's
-  labels may predate it.
+  labels may predate it. `relabelStatus` (waiting, running, paused after a failed lookup, or
+  done, with areas done of the total across launches) shows as Settings → Places → Relabel
+  in admin mode.
 - **Shared Info.plist:** both identities ship the same plist, including the Study-worded
   `NSMotionUsageDescription`.
 
