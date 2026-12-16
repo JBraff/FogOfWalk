@@ -150,12 +150,13 @@ enum AtlasShareCard {
     }
 
     /// The 4:5 map rectangle to photograph for a place with these cells. With the place's
-    /// border, it holds the part of the border walked in (`AtlasBorder.frame(around:)`), so
-    /// Monaco fills the image and a state shows all of itself, however little was walked.
+    /// border, it holds the part of the border walked in (`AtlasBorder.frame(around:)`), so a
+    /// state shows all of itself, however little was walked. A border too small to frame by,
+    /// such as Monaco's, is framed like a city, so the ground walked fills the image.
     static func mapRect(for cells: [CellID], level: AtlasLevel, border: AtlasBorder? = nil) -> MKMapRect {
         var box = AtlasGeometry.boundingMapRect(of: AtlasGeometry.mapPoints(for: cells))
         guard !box.isNull else { return .world }
-        if let border { box = border.frame(around: box) }
+        if let border, border.frames { box = border.frame(around: box) }
         let latitude = MKMapPoint(x: 0, y: box.midY).coordinate.latitude
         let minimum = minimumMeters(for: border == nil ? level : .cities) * MKMapPointsPerMeterAtLatitude(latitude)
         let padding = 1.24

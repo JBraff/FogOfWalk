@@ -82,6 +82,16 @@ final class AtlasBordersTests: XCTestCase {
                       "Not French Guiana or Corsica")
     }
 
+    func testOnlyBordersTheDataDrawsWellFrameTheImage() throws {
+        let named = { (name: String) in
+            try XCTUnwrap(AtlasBorders.bundled.first { $0.level == .countries && $0.name == name })
+        }
+        XCTAssertFalse(try named("Monaco").frames, "Natural Earth's Monaco is coarser than Monaco")
+        XCTAssertFalse(try named("Vatican").frames)
+        XCTAssertTrue(try named("Liechtenstein").frames)
+        XCTAssertTrue(try named("France").frames)
+    }
+
     func testDamagedDataIsRejected() {
         XCTAssertNil(AtlasBorders.borders(from: Data("nope".utf8)))
         var truncated = Data("FWB1".utf8)
@@ -96,8 +106,9 @@ final class AtlasBordersTests: XCTestCase {
         let monaco = try XCTUnwrap(AtlasBorders.border(around: [monacoCell], level: .countries))
         let close = AtlasShareCard.mapRect(for: [monacoCell], level: .countries, border: monaco)
         let pointsPerMeter = MKMapPointsPerMeterAtLatitude(43.7384)
-        XCTAssertLessThan(close.width / pointsPerMeter, 10_000, "Monaco fills the image, not Europe")
-        XCTAssertTrue(close.contains(monaco.ringBoxes[monaco.mainRing].origin))
+        XCTAssertLessThan(close.width / pointsPerMeter, 5_000, "The ground walked in Monaco fills the image")
+        XCTAssertTrue(MKMapRectEqualToRect(close, AtlasShareCard.mapRect(for: [monacoCell], level: .cities)),
+                      "Framed like a city")
 
         let townCell = cellID(latitude: 42.4440, longitude: -76.5019)
         let newYork = try XCTUnwrap(AtlasBorders.border(around: [townCell], level: .states))
