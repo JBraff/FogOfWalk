@@ -140,10 +140,12 @@ enum AtlasShareCard {
 
     /// Smallest ground width a share image shows, so a state card reads as a state even
     /// when one town in it was visited. Used for a state or country only when its border
-    /// is not found; a found border sets the frame instead.
+    /// is not found; a found border sets the frame instead. A city's is about the 24 cells
+    /// a place card's thumbnail shows at least (`AtlasFootprint.minimumCellsAcross`), so a
+    /// short walk fills the image as it fills the card.
     static func minimumMeters(for level: AtlasLevel) -> Double {
         switch level {
-        case .cities:    3_000
+        case .cities:    1_000
         case .states:    300_000
         case .countries: 1_500_000
         }
