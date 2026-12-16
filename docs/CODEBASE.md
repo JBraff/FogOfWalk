@@ -61,7 +61,7 @@ FogOfWalk/
       AtlasView.swift                # Atlas screen (the stats sheet's first): sort picker, footprint cards per place
       AtlasFootprint.swift           # Place-card thumbnails (CG, over a cached map snapshot), atlas colours, place geometry
       AtlasShareCard.swift           # Share image: map snapshot under Dusk fog with a caption (pure CG over MKMapSnapshotter)
-      AtlasShareView.swift           # Share image preview with Share and Show on Map
+      AtlasShareView.swift           # Share image preview (tap for full screen) with Share and Show on Map
       SettingsView.swift             # Fog style picker, Show Landmarks and Boost Visited Areas switches; Pause When Still switch (normal Fog, admin mode only); Flight Mode status and Clear Flight Data, and the place Relabel progress (admin mode or Study); backup export/import; Study-only "Location Study" section; Version row and Admin Mode switch
       LocationPermissionBanner.swift # Banner for denied location or While Using → Always upgrade
   FogOfWalkTests/                    # XCTest unit tests: roughly one <Type>Tests.swift per production type, plus
@@ -607,7 +607,8 @@ and country borders are not known, so that minimum is what makes a state card re
 state. When cells project smaller than half a point (`regionalCellSize`), clearings get a
 larger floor and a halo so each visited town glows. The image is written as a JPEG to the
 temporary directory for `ShareLink`. All of this runs on the main actor, so a place with
-tens of thousands of cells holds the screen while its image is drawn. Show on Map reuses
+tens of thousands of cells holds the screen while its image is drawn. Tapping the image
+shows it full screen on black; the close button or a tap anywhere returns. Show on Map reuses
 the stats lists' `localityGeometry`.
 
 While the look is being chosen, the share screen has a picker of four satellite

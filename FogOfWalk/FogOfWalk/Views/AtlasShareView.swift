@@ -16,6 +16,8 @@ struct AtlasShareView: View {
     @State private var style = AtlasShareStyle.satellite
     /// What has been made so far, by look.
     @State private var phases: [AtlasShareStyle: Phase] = [:]
+    /// The image shown full screen, set by tapping the card.
+    @State private var fullScreenImage: FullScreenImage?
 
     private var phase: Phase { phases[style] ?? .loading }
 
@@ -62,6 +64,9 @@ struct AtlasShareView: View {
         .navigationTitle(place.name)
         .navigationBarTitleDisplayMode(.inline)
         .task(id: style) { await load() }
+        .fullScreenCover(item: $fullScreenImage) { item in
+            AtlasFullScreenImage(image: item.image, name: place.name)
+        }
     }
 
     @ViewBuilder
@@ -71,9 +76,16 @@ struct AtlasShareView: View {
             Color(AtlasShareCard.fogColor.withAlphaComponent(1))
                 .overlay { ProgressView().tint(.white) }
         case .ready(let image, _):
-            Image(uiImage: image)
-                .resizable()
-                .accessibilityLabel("Share image for \(place.name)")
+            Button {
+                fullScreenImage = FullScreenImage(image: image)
+            } label: {
+                Image(uiImage: image)
+                    .resizable()
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Share image for \(place.name)")
+            .accessibilityHint("Shows the image full screen")
+            .accessibilityIdentifier("atlasShareImage")
         case .failed:
             Color(AtlasShareCard.fogColor.withAlphaComponent(1))
                 .overlay {
@@ -104,5 +116,44 @@ struct AtlasShareView: View {
             // Leaving the screen or changing the look cancels the task; that is not a failed download.
             if !Task.isCancelled { phases[style] = .failed }
         }
+    }
+}
+
+private struct FullScreenImage: Identifiable {
+    let id = UUID()
+    let image: UIImage
+}
+
+/// A share image filling the screen on black. Tapping anywhere closes it.
+private struct AtlasFullScreenImage: View {
+    let image: UIImage
+    let name: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.black.ignoresSafeArea()
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityLabel("Share image for \(name)")
+                .accessibilityIdentifier("atlasFullScreenImage")
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(12)
+                    .background(.ultraThinMaterial, in: Circle())
+            }
+            .accessibilityLabel("Close")
+            .accessibilityIdentifier("atlasFullScreenClose")
+            .padding(16)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { dismiss() }
+        .statusBarHidden()
     }
 }
