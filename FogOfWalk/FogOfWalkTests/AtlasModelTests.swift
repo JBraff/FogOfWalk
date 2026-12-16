@@ -242,4 +242,31 @@ final class AtlasModelTests: XCTestCase {
             XCTAssertEqual(model.places.map(\.name), ["Alder", "Birch"])
         }
     }
+
+    func testLoadIfChangedRereadsOnlyWhenTheCellCountChanges() async {
+        await MainActor.run {
+            let container = makeInMemoryContainer()
+            let context = container.viewContext
+            let insert = { (x: Int32, locality: String) in
+                let stored = VisitedCell(context: context)
+                stored.cellX = x
+                stored.cellSizeMeters = kCellSizeMeters
+                stored.firstVisited = self.daysAgo(1)
+                stored.locality = locality
+            }
+            insert(0, "Alder")
+            try? context.save()
+
+            let model = AtlasModel()
+            model.loadIfChanged(context: context, cellCount: 1)
+            XCTAssertEqual(model.places.map(\.name), ["Alder"])
+
+            insert(1, "Birch")
+            try? context.save()
+            model.loadIfChanged(context: context, cellCount: 1)
+            XCTAssertEqual(model.places.map(\.name), ["Alder"], "Same count: coming back to the atlas does not reread")
+            model.loadIfChanged(context: context, cellCount: 2)
+            XCTAssertEqual(Set(model.places.map(\.name)), ["Alder", "Birch"])
+        }
+    }
 }

@@ -3,7 +3,7 @@ import CoreLocation
 import Foundation
 import Observation
 
-// The atlas is an admin-mode prototype of the places part of the stats sheet: every city,
+// The atlas is the places part of the stats sheet and the screen it opens on: every city,
 // state and country explored, all time, sorted by the ground uncovered or by how often it is walked.
 
 // MARK: - Supporting types
@@ -231,10 +231,23 @@ final class AtlasModel {
 
     var places: [AtlasPlace] { placesByLevel[level] ?? [] }
 
-    func load(context: NSManagedObjectContext) {
+    /// The visited-cell count the atlas was last read at.
+    @ObservationIgnored private var loadedCellCount: Int?
+
+    /// Loads the atlas unless it was already read at `cellCount` cells. Coming back from a
+    /// share image or the classic screen re-runs the atlas's task, and rereading every cell
+    /// is only worth it when something was added. A failed read is tried again next time.
+    func loadIfChanged(context: NSManagedObjectContext, cellCount: Int) {
+        guard loadedCellCount != cellCount, load(context: context) else { return }
+        loadedCellCount = cellCount
+    }
+
+    /// Returns false, leaving the atlas as it was, when the cells could not be read.
+    @discardableResult
+    func load(context: NSManagedObjectContext) -> Bool {
         let request = VisitedCell.fetchRequest()
         request.predicate = NSPredicate(format: "cellSizeMeters == %f", kCellSizeMeters)
-        guard let stored = try? context.fetch(request) else { return }
+        guard let stored = try? context.fetch(request) else { return false }
         // A few distinct labels repeat across thousands of cells, so each is normalized once.
         var states: [String: String?] = [:]
         atlas = Atlas(cells: stored.map { cell in
@@ -257,6 +270,7 @@ final class AtlasModel {
                              country: LocalityGeocoder.resolvedCountry(cell.country))
         })
         resort()
+        return true
     }
 
     private func resort() {

@@ -3,76 +3,86 @@ import CoreData
 import MapKit
 import SwiftUI
 
+/// The two screens of the stats sheet, chosen at the top of it.
+enum StatsScreen: CaseIterable, Identifiable {
+    /// The places explored (`AtlasView`). The sheet opens on it.
+    case atlas
+    /// The original stats: daily discoveries, places by count, all-time totals and landmarks.
+    case classic
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .atlas:   "Atlas"
+        case .classic: "Classic"
+        }
+    }
+}
+
 struct DiscoveryStatsView: View {
     @Environment(ExplorationStore.self)  private var store
     @Environment(LandmarkStore.self)     private var landmarkStore
-    @Environment(GridSettings.self)      private var gridSettings
     @Environment(\.dismiss)              private var dismiss
 
     var onNavigate: ((MapNavigationTarget) -> Void)?
 
+    /// Always the atlas when the sheet opens; the choice is not remembered.
+    @State private var screen: StatsScreen = .atlas
+    @State private var atlasModel = AtlasModel()
+    /// Read each time the classic screen is shown, not while the sheet opens on the atlas.
     @State private var model = DiscoveryStatsModel()
     @State private var localityPeriod: LocalityPeriod = .thisWeek
 
     var body: some View {
         NavigationStack {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(spacing: 24) {
-                        if gridSettings.adminMode { atlasLink }
-                        summaryCards
-                        weeklyChart
-                        localitySection(scrollTo: proxy)
-                        statesSection(scrollTo: proxy)
-                        countriesSection(scrollTo: proxy)
-                        allTimeSection
-                        landmarksSection
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 20)
+            Group {
+                switch screen {
+                case .atlas:   AtlasView(model: atlasModel, onNavigate: onNavigate)
+                case .classic: classicStats
                 }
             }
-            .navigationTitle("Discovery Stats")
-            .navigationBarTitleDisplayMode(.large)
+            .navigationTitle(screen.title)
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Picker("Stats", selection: $screen) {
+                        ForEach(StatsScreen.allCases) { screen in
+                            Text(screen.title).tag(screen)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .fixedSize()
+                    .accessibilityIdentifier("statsScreen")
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
             }
-            .task {
-                model.refresh(context: store.viewContext)
-            }
         }
     }
 
-    // MARK: - Atlas prototype
+    // MARK: - Classic
 
-    /// Admin mode only: opens the prototype atlas of places and their share images.
-    private var atlasLink: some View {
-        NavigationLink {
-            AtlasView(onNavigate: onNavigate)
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "globe.americas.fill")
-                    .font(.title2)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Your Atlas")
-                        .font(.headline)
-                    Text("Prototype \u{00B7} Admin Mode")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+    private var classicStats: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(spacing: 24) {
+                    summaryCards
+                    weeklyChart
+                    localitySection(scrollTo: proxy)
+                    statesSection(scrollTo: proxy)
+                    countriesSection(scrollTo: proxy)
+                    allTimeSection
+                    landmarksSection
                 }
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 20)
             }
-            .padding(14)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("atlasLink")
+        .task {
+            model.refresh(context: store.viewContext)
+        }
     }
 
     // MARK: - Summary cards
