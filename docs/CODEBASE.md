@@ -628,7 +628,8 @@ its border (walks are grouped by reverse-geocoded place, not by the outline). Bo
 nearly twice its size, so Monaco is framed like a city and the ground walked fills the image.
 Without a border that frames, as for a city, the frame never shows less ground than
 `minimumMeters(for:)`: 1 km for a city, about the 24 cells a place card's thumbnail shows at
-least, so a short walk fills the image as it fills the card. The bundled outlines load once,
+least, so a short walk fills the image as it fills the card. A walk gets a 24% margin
+(`walkPadding`); a border gets 6% (`borderPadding`), so it nearly meets the image's edges. The bundled outlines load once,
 on the first state or country image (about a tenth of a second in a simulator debug build).
 When cells project smaller than half a point (`regionalCellSize`),
 clearings get a larger floor and a halo so each visited town glows. The image is written as a JPEG to the

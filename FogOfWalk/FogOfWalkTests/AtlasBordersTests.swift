@@ -118,6 +118,17 @@ final class AtlasBordersTests: XCTestCase {
         XCTAssertTrue(state.contains(point(latitude: 44.9, longitude: -74.0)))
     }
 
+    func testABorderNearlyMeetsTheImageEdges() throws {
+        let paris = cellID(latitude: 48.8566, longitude: 2.3522)
+        let france = try XCTUnwrap(AtlasBorders.border(around: [paris], level: .countries))
+        let rect = AtlasShareCard.mapRect(for: [paris], level: .countries, border: france)
+        let framed = france.frame(around: AtlasGeometry.boundingMapRect(of: AtlasGeometry.mapPoints(for: [paris])))
+        let content = rect.height * (AtlasShareCard.contentBottom - AtlasShareCard.contentTop)
+        XCTAssertLessThan(content, framed.height * 1.1, "France fills the space above the caption, not England too")
+        XCTAssertTrue(rect.contains(framed.origin))
+        XCTAssertTrue(rect.contains(MKMapPoint(x: framed.maxX, y: framed.maxY)))
+    }
+
     func testAFarIslandIsFramedWithoutTheMainland() throws {
         let honolulu = cellID(latitude: 21.3069, longitude: -157.8583)
         let usa = try XCTUnwrap(AtlasBorders.border(around: [honolulu], level: .countries))
