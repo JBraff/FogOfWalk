@@ -30,6 +30,10 @@ final class ExplorationStore {
     /// so `MapContainerView.updateUIView` can detect highlight changes even when the
     /// cell count is unchanged (e.g., toggling on/off with 0 cells today).
     private(set) var recentCellsGeneration: UInt64 = 0
+    /// Increments each time a backup import (Merge or Replace) or Clear Flight Data rewrites
+    /// the cells, which can change them without changing how many there are. Recording a
+    /// walk does not advance it.
+    private(set) var historyGeneration: UInt64 = 0
     private(set) var totalVisitedCount: Int = 0
     private(set) var todayVisitedCount: Int = 0
     private var hasConfigured = false
@@ -284,6 +288,7 @@ final class ExplorationStore {
 
     /// Also invalidates fog snapshots for count-neutral replacements with highlighting off.
     func reloadAfterReplacement() {
+        historyGeneration &+= 1
         reloadCache()
         loadRecentCells(since: highlightCutoff, basis: highlightBasis, days: highlightDays)
     }
@@ -492,6 +497,7 @@ final class ExplorationStore {
             throw error
         }
 
+        historyGeneration &+= 1
         reloadCache()
         if let highlightCutoff {
             loadRecentCells(since: highlightCutoff, basis: highlightBasis, days: highlightDays)

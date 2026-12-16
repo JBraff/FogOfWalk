@@ -14,7 +14,8 @@ struct FogOfWalkApp: App {
     static func servicesForLaunch<T>(arguments: [String], make: @MainActor () -> T) -> T? {
         #if DEBUG
         if LandmarkInteractionFixture.isRequested(arguments: arguments)
-            || BackupImportFixture.isRequested(arguments: arguments) { return nil }
+            || BackupImportFixture.isRequested(arguments: arguments)
+            || AtlasReplacementFixture.isRequested(arguments: arguments) { return nil }
         #endif
         return make()
     }
@@ -25,6 +26,8 @@ struct FogOfWalkApp: App {
             if services == nil {
                 if BackupImportFixture.isRequested(arguments: ProcessInfo.processInfo.arguments) {
                     BackupImportFixture()
+                } else if AtlasReplacementFixture.isRequested(arguments: ProcessInfo.processInfo.arguments) {
+                    AtlasReplacementFixture()
                 } else {
                     LandmarkInteractionFixture()
                 }

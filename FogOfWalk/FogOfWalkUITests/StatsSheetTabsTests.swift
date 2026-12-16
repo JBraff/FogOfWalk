@@ -28,6 +28,31 @@ final class StatsSheetTabsTests: XCTestCase {
         XCTAssertTrue(app.tabBars.firstMatch.waitForNonExistence(timeout: 5))
     }
 
+    // Regression: a replacement in the Settings tab left the Atlas on a place it removed,
+    // with Show on Map still offered. The fixture swaps Alder's cell for Birch's at the same count.
+    @MainActor
+    func testReplacementInSettingsReturnsTheAtlasToItsList() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-atlas-replacement-fixture"]
+        app.launch()
+
+        let alder = app.staticTexts["Alder"]
+        XCTAssertTrue(alder.waitForExistence(timeout: 10))
+        alder.tap()
+        XCTAssertTrue(app.navigationBars["Alder"].waitForExistence(timeout: 5))
+
+        app.tabBars.buttons["Settings"].tap()
+        app.buttons["Replace With Fictional History"].tap()
+        app.tabBars.buttons["Atlas"].tap()
+
+        XCTAssertTrue(app.navigationBars["Atlas"].waitForExistence(timeout: 5),
+                      "The Atlas must go back to its list after a replacement")
+        XCTAssertFalse(app.navigationBars["Alder"].exists)
+        XCTAssertTrue(app.staticTexts["Birch"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Alder"].exists)
+    }
+
     /// A fresh simulator asks for location on first launch; answering keeps the map usable.
     @MainActor
     private func allowLocationIfAsked() {

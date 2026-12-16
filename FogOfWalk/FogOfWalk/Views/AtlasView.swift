@@ -20,7 +20,8 @@ struct AtlasView: View {
             .padding(.vertical, 12)
         }
         .task {
-            model.loadIfChanged(context: store.viewContext, cellCount: store.visitedCellsCache.count)
+            model.loadIfChanged(context: store.viewContext, cellCount: store.visitedCellsCache.count,
+                                historyGeneration: store.historyGeneration)
         }
     }
 

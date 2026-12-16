@@ -560,11 +560,13 @@ The map HUD has one button, which opens the stats sheet (`DiscoveryStatsView`). 
 has three tabs (`StatsScreen`): **Atlas**, **Stats** and **Settings**. It always opens on the
 atlas; the tab is not remembered. **Stats** is the original stats screen described under
 Discovery Stats, unchanged; its model reads the cells each time it is shown. **Settings** is
-`SettingsView`, which has no other way in; leaving it invalidates the atlas, since a backup
-import there can replace the cells without changing their count. The
+`SettingsView`, which has no other way in. A backup import (Merge or Replace) or Clear Flight
+Data can change the cells without changing their count, so each advances
+`ExplorationStore.historyGeneration`; recording a walk does not. The sheet then rereads the
+atlas and the Atlas tab drops any open share image. The
 sheet owns the `AtlasModel`, so switching back keeps the atlas, and
-`AtlasModel.loadIfChanged(context:cellCount:)` rereads the cells only when the visited-cell
-count has changed (or the last read failed). A revisit or a newly geocoded label at the same
+`AtlasModel.loadIfChanged(context:cellCount:historyGeneration:)` rereads the cells only
+when the visited-cell count or the history generation has changed (or the last read failed). A revisit or a newly geocoded label at the same
 count reaches the atlas when the sheet is next opened. The atlas was an admin-mode prototype
 until it became the default for everyone.
 
@@ -705,6 +707,10 @@ rim glow. The first look, Dusk, is no longer offered there. Card thumbnails use 
   confirmation, cancellation and Merge. It uses view state only; the launch gate skips
   production storage, preferences and location services. The system file picker is not
   automated by this fixture.
+- **Atlas after an import:** `StatsSheetTabsTests` uses the Debug-only
+  `-atlas-replacement-fixture`: the production stats sheet over one fictional cell in memory,
+  with a stand-in Settings tab that swaps it for another town at the same count. The launch
+  gate skips production services; the fixture is excluded from Release builds.
 - **Hosted tests:** unit tests run inside `Fog-Of-Walk.app`, so `FogOfWalkApp.init` (real Core Data
   store, real `CLLocationManager`) runs first. A few tests touch `UserDefaults.standard`: the
   Wikidata migration flag and `showLandmarks`.

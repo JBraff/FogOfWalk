@@ -31,12 +31,20 @@ enum StatsScreen: CaseIterable, Identifiable {
     }
 }
 
-struct DiscoveryStatsView: View {
+/// `Settings` is `SettingsView` in the app; a UI-test fixture supplies its own.
+struct DiscoveryStatsView<Settings: View>: View {
     @Environment(ExplorationStore.self)  private var store
     @Environment(LandmarkStore.self)     private var landmarkStore
     @Environment(\.dismiss)              private var dismiss
 
     var onNavigate: ((MapNavigationTarget) -> Void)?
+    private let settings: () -> Settings
+
+    init(onNavigate: ((MapNavigationTarget) -> Void)? = nil,
+         @ViewBuilder settings: @escaping () -> Settings) {
+        self.onNavigate = onNavigate
+        self.settings = settings
+    }
 
     /// Always the atlas when the sheet opens; the choice is not remembered.
     @State private var screen: StatsScreen = .atlas
@@ -53,18 +61,23 @@ struct DiscoveryStatsView: View {
                 }
             }
         }
-        .onChange(of: screen) { old, _ in
-            if old == .settings { atlasModel.invalidate() }
+        // Reread now, so the Atlas never shows the old places when its tab comes back.
+        .onChange(of: store.historyGeneration) {
+            atlasModel.loadIfChanged(context: store.viewContext, cellCount: store.visitedCellsCache.count,
+                                     historyGeneration: store.historyGeneration)
         }
     }
 
     @ViewBuilder
     private func content(for screen: StatsScreen) -> some View {
         switch screen {
+        // An import or Clear Flight Data can remove or change the place an open share image
+        // shows, so the Atlas goes back to its list.
         case .atlas:    tabStack(.atlas) { AtlasView(model: atlasModel, onNavigate: onNavigate) }
+                            .id(store.historyGeneration)
         case .stats:    tabStack(.stats) { statsTab }
         // Settings brings its own navigation stack and Done button.
-        case .settings: SettingsView()
+        case .settings: settings()
         }
     }
 
@@ -307,6 +320,12 @@ struct DiscoveryStatsView: View {
         }
     }
 
+}
+
+extension DiscoveryStatsView where Settings == SettingsView {
+    init(onNavigate: ((MapNavigationTarget) -> Void)? = nil) {
+        self.init(onNavigate: onNavigate) { SettingsView() }
+    }
 }
 
 // MARK: - StatCard
