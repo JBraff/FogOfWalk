@@ -46,6 +46,23 @@ final class ZoomableImageViewTests: XCTestCase {
         XCTAssertEqual(view.contentInset.top, 0, accuracy: 0.001)
     }
 
+    func testAFitMarginKeepsATallImageClearOfTheControls() {
+        let view = ZoomingImageScrollView(image: image(width: 1080, height: 1920))
+        view.fitMargin = 120
+        view.frame = CGRect(x: 0, y: 0, width: 430, height: 932)
+        view.layoutIfNeeded()
+        XCTAssertEqual(view.imageView.frame.height, 692, accuracy: 0.001)
+        XCTAssertEqual(view.contentInset.top, 120, accuracy: 0.001)
+
+        view.image = image(width: 1080, height: 1350)
+        view.layoutIfNeeded()
+        XCTAssertEqual(view.imageView.frame.width, 430, accuracy: 0.001, "A 4:5 image still fills the width")
+
+        view.frame = CGRect(x: 0, y: 0, width: 932, height: 430)
+        view.layoutIfNeeded()
+        XCTAssertEqual(view.imageView.frame.height, 430, accuracy: 0.001, "In landscape the image fills the height")
+    }
+
     func testZoomingIsLimitedAndReported() {
         let view = ZoomingImageScrollView(image: image(width: 1080, height: 1350))
         view.frame = CGRect(x: 0, y: 0, width: 400, height: 900)
