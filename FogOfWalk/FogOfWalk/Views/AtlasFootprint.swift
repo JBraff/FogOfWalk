@@ -171,7 +171,7 @@ enum AtlasFootprint {
             traits.userInterfaceStyle = .light
             traits.displayScale = scale
         }
-        options.preferredConfiguration = AtlasShareCard.mapConfiguration(for: style.foggedMap)
+        options.preferredConfiguration = AtlasShareCard.mapConfiguration(for: style.map)
         guard let image = try? await MKMapSnapshotter(options: options).start().image else { return nil }
         maps.setObject(image, forKey: mapKey(rect, size: size, scale: scale))
         return image

@@ -10,100 +10,60 @@ struct AtlasShareCaption: Equatable {
     let detail: String
 }
 
-/// A look for the share image. Prototype: the share screen offers Original and Vivid; Night
-/// and Color stay until the final design settles.
+/// A look for the share image. The share screen offers each, the first by default.
 enum AtlasShareStyle: String, CaseIterable, Identifiable {
-    /// The light map under dark blue-grey fog.
-    case dusk
     /// Satellite pictures with place names and roads, under fog.
     case satellite
-    /// The night map under fog, with satellite pictures breaking through where explored.
-    case satelliteNight
     /// Satellite pictures under near-black fog, with richer colour in the clearings.
     case satelliteVivid
-    /// Satellite pictures in black and white, in colour only where explored.
-    case satelliteColor
 
     var id: Self { self }
 
-    /// The looks the share screen offers, the first by default.
-    static let choices: [AtlasShareStyle] = [.satellite, .satelliteVivid]
-
     var title: String {
         switch self {
-        case .dusk:           "Dusk"
         case .satellite:      "Original"
-        case .satelliteNight: "Night"
         case .satelliteVivid: "Vivid"
-        case .satelliteColor: "Color"
         }
     }
 
     enum Map {
-        case light, dark
         /// Satellite pictures with place names and roads.
         case hybrid
         /// Satellite pictures alone.
         case imagery
     }
 
-    /// The map under the fog.
-    var foggedMap: Map {
+    /// The map under the fog and in the clearings.
+    var map: Map {
         switch self {
-        case .dusk:           .light
         case .satellite:      .hybrid
-        case .satelliteNight: .dark
-        case .satelliteVivid, .satelliteColor: .imagery
+        case .satelliteVivid: .imagery
         }
     }
 
-    /// The map in the clearings.
-    var clearedMap: Map {
-        switch self {
-        case .dusk:      .light
-        case .satellite: .hybrid
-        case .satelliteNight, .satelliteVivid, .satelliteColor: .imagery
-        }
-    }
-
-    /// Colour strength of the map under the fog: 1 leaves it alone, 0 is black and white.
-    var foggedSaturation: CGFloat {
-        self == .satelliteColor ? 0 : 1
-    }
-
-    /// Colour strength of the map in the clearings.
+    /// Colour strength of the map in the clearings: 1 leaves it alone.
     var clearedSaturation: CGFloat {
-        switch self {
-        case .satelliteVivid: 1.45
-        case .satelliteColor: 1.25
-        default:              1
-        }
+        self == .satelliteVivid ? 1.45 : 1
     }
 
     var fogColor: UIColor {
         switch self {
-        case .dusk:           UIColor(red: 38 / 255, green: 44 / 255, blue: 62 / 255, alpha: 0.78)
         case .satellite:      UIColor(red: 12 / 255, green: 18 / 255, blue: 38 / 255, alpha: 0.74)
-        case .satelliteNight: UIColor(red: 14 / 255, green: 18 / 255, blue: 40 / 255, alpha: 0.5)
         case .satelliteVivid: UIColor(red: 4 / 255, green: 6 / 255, blue: 14 / 255, alpha: 0.86)
-        case .satelliteColor: UIColor(red: 20 / 255, green: 22 / 255, blue: 28 / 255, alpha: 0.6)
         }
     }
 
     /// A glow in the fog around each clearing.
-    var rimColor: UIColor? {
+    var rimColor: UIColor {
         switch self {
-        case .dusk:           nil
         case .satellite:      UIColor(red: 0.55, green: 0.87, blue: 1, alpha: 0.55)
-        case .satelliteNight, .satelliteColor:
-                              UIColor(red: 1, green: 0.78, blue: 0.36, alpha: 0.6)
         case .satelliteVivid: UIColor(white: 1, alpha: 0.5)
         }
     }
 }
 
-/// A place's share image: the real map under dark translucent "Dusk" fog, with the areas
-/// uncovered showing through and a caption along the bottom. Admin-mode prototype.
+/// A place's share image: the real map under dark translucent fog, with the areas
+/// uncovered showing through and a caption along the bottom.
 enum AtlasShareCard {
     /// 4:5, drawn at `scale` to 1080 × 1350 pixels.
     static let size = CGSize(width: 540, height: 675)
@@ -236,15 +196,13 @@ enum AtlasShareCard {
     /// The drawing runs on the main actor: about a tenth of a second for a few thousand
     /// cells, longer for a very large place.
     static func image(for place: AtlasPlace, cells: [CellID],
-                      style: AtlasShareStyle = .dusk) async throws -> UIImage {
+                      style: AtlasShareStyle = .satellite) async throws -> UIImage {
         let border = AtlasBorders.border(around: cells, level: place.level)
         let (rect, size) = frame(for: cells, level: place.level, border: border)
-        let snapshot = try await snapshot(of: rect, size: size, map: style.foggedMap)
-        let other = style.clearedMap == style.foggedMap
-            ? nil : try await self.snapshot(of: rect, size: size, map: style.clearedMap).image
-        // The clearings need a picture of their own only when it differs from the one under the fog.
-        let differs = other != nil || style.foggedSaturation != style.clearedSaturation
-        let cleared = differs ? adjusted(other ?? snapshot.image, saturation: style.clearedSaturation) : nil
+        let snapshot = try await snapshot(of: rect, size: size, map: style.map)
+        // The clearings need a picture of their own only when their colour differs.
+        let cleared = style.clearedSaturation == 1
+            ? nil : adjusted(snapshot.image, saturation: style.clearedSaturation)
 
         var cellSize: CGFloat = 0
         if let first = cells.first {
@@ -252,7 +210,7 @@ enum AtlasShareCard {
             let a = snapshot.point(for: bounds.min), b = snapshot.point(for: bounds.max)
             cellSize = max(abs(b.x - a.x), abs(b.y - a.y))
         }
-        return render(map: adjusted(snapshot.image, saturation: style.foggedSaturation), clearedMap: cleared,
+        return render(map: snapshot.image, clearedMap: cleared,
                       cellPoints: cells.map { snapshot.point(for: GridMath.center(for: $0)) },
                       cellSize: cellSize, caption: caption(for: place), style: style, size: size)
     }
@@ -263,7 +221,7 @@ enum AtlasShareCard {
         options.mapRect = rect
         options.size = size
         options.traitCollection = UITraitCollection { traits in
-            traits.userInterfaceStyle = map == .dark ? .dark : .light
+            traits.userInterfaceStyle = .light
             traits.displayScale = scale
         }
         options.preferredConfiguration = mapConfiguration(for: map)
@@ -272,10 +230,6 @@ enum AtlasShareCard {
 
     static func mapConfiguration(for map: AtlasShareStyle.Map) -> MKMapConfiguration {
         switch map {
-        case .light, .dark:
-            let configuration = MKStandardMapConfiguration()
-            configuration.pointOfInterestFilter = .excludingAll
-            return configuration
         case .hybrid:
             let configuration = MKHybridMapConfiguration()
             configuration.pointOfInterestFilter = .excludingAll
@@ -303,7 +257,7 @@ enum AtlasShareCard {
     ///   - cellSize: side of one cell in the image's points.
     ///   - size: one of `sizes`, matching the map.
     static func render(map: UIImage?, clearedMap: UIImage? = nil, cellPoints: [CGPoint], cellSize: CGFloat,
-                       caption: AtlasShareCaption, style: AtlasShareStyle = .dusk,
+                       caption: AtlasShareCaption, style: AtlasShareStyle = .satellite,
                        size: CGSize = size) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
@@ -334,7 +288,6 @@ enum AtlasShareCard {
 
     // MARK: Fog
 
-    static let fogColor = AtlasShareStyle.dusk.fogColor
     private static let cloudColor: (red: Double, green: Double, blue: Double) = (120, 135, 175)
 
     /// Below this cell size the image is a region seen from far away: clearings get a larger
@@ -364,11 +317,9 @@ enum AtlasShareCard {
     }
 
     static func drawFog(over points: [CGPoint], cellSize: CGFloat, in bounds: CGRect,
-                        context: CGContext, style: AtlasShareStyle = .dusk) {
+                        context: CGContext, style: AtlasShareStyle = .satellite) {
         // Made before the layer opens: it is drawn with its own renderer.
-        let rim = style.rimColor.map { color in
-            (color, clearingsImage(over: points, cellSize: cellSize, in: bounds, spread: rimSpread))
-        }
+        let rim = clearingsImage(over: points, cellSize: cellSize, in: bounds, spread: rimSpread)
         context.saveGState()
         defer { context.restoreGState() }
         // The clearings erase the fog only, not the map under it.
@@ -378,9 +329,7 @@ enum AtlasShareCard {
         context.setFillColor(style.fogColor.cgColor)
         context.fill(bounds)
         drawClouds(in: bounds, context: context)
-        if let (color, image) = rim {
-            fill(color, through: image, in: bounds, context: context)
-        }
+        fill(style.rimColor, through: rim, in: bounds, context: context)
 
         context.setBlendMode(.destinationOut)
         drawClearings(over: points, cellSize: cellSize, in: bounds, context: context, spread: 1)
@@ -566,7 +515,7 @@ enum AtlasShareCard {
     /// - Parameter placeID: tells apart places that share a name, such as two cities called
     ///   Portland, whose images can be open at once.
     static func write(_ image: UIImage, named name: String, placeID: String = "",
-                      style: AtlasShareStyle = .dusk) -> URL? {
+                      style: AtlasShareStyle = .satellite) -> URL? {
         guard let data = image.jpegData(compressionQuality: 0.9) else { return nil }
         // A folder per look and place, so one image's file is not replaced by another's while
         // it is being shared.

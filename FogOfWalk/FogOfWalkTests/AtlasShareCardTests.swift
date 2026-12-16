@@ -110,7 +110,7 @@ final class AtlasShareCardTests: XCTestCase {
         XCTAssertGreaterThan(clear.r, 245, "The map shows through over a visited cell")
         let fogged = pixelColor(at: CGPoint(x: 400 * scale, y: 300 * scale), in: pixels)
         XCTAssertLessThan(fogged.r, 120, "Unvisited ground stays under dark fog")
-        XCTAssertGreaterThan(fogged.b, fogged.r, "Dusk fog is blue-grey")
+        XCTAssertGreaterThan(fogged.b, fogged.r, "The fog is dark blue")
     }
 
     func testATallImageKeepsTheCaptionAtTheBottom() throws {
@@ -158,7 +158,7 @@ final class AtlasShareCardTests: XCTestCase {
         let caption = AtlasShareCaption(kicker: "CITY", title: "Springfield", stats: "1 area", detail: "")
         let visited = CGPoint(x: 200, y: 200)
         let image = AtlasShareCard.render(map: map(.black), clearedMap: map(.red), cellPoints: [visited],
-                                          cellSize: 4, caption: caption, style: .satelliteNight)
+                                          cellSize: 4, caption: caption, style: .satelliteVivid)
         let pixels = try XCTUnwrap(image.cgImage)
         let scale = AtlasShareCard.scale
         let clear = pixelColor(at: CGPoint(x: visited.x * scale, y: visited.y * scale), in: pixels)
