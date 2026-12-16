@@ -5,9 +5,9 @@ final class StatsSheetTabsTests: XCTestCase {
     @MainActor
     func testMapButtonOpensAtlasAndSettingsIsATab() {
         continueAfterFailure = false
+        allowLocationIfAsked()
         let app = XCUIApplication()
         app.launch()
-        allowLocationIfAsked()
 
         let open = app.buttons["openAtlas"]
         XCTAssertTrue(open.waitForExistence(timeout: 10))
@@ -54,15 +54,15 @@ final class StatsSheetTabsTests: XCTestCase {
     }
 
     /// A fresh simulator asks for location on first launch; answering keeps the map usable.
+    /// The monitor runs only when that alert blocks a tap, so an answered simulator waits for nothing.
     @MainActor
     private func allowLocationIfAsked() {
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        for label in ["Allow While Using App", "Allow Once"] {
-            let button = springboard.alerts.buttons[label]
-            if button.waitForExistence(timeout: 2) {
-                button.tap()
-                return
+        addUIInterruptionMonitor(withDescription: "Location permission") { alert in
+            for label in ["Allow While Using App", "Allow Once"] where alert.buttons[label].exists {
+                alert.buttons[label].tap()
+                return true
             }
+            return false
         }
     }
 }

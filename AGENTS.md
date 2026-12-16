@@ -148,16 +148,22 @@ context starts at `docs/README.md` and `docs/SYSTEM.md`.
 xcodebuild -project FogOfWalk/FogOfWalk.xcodeproj -scheme FogOfWalk \
   -destination 'platform=iOS Simulator,name=iPhone 18 Pro' build
 
-# Full suite (unit + landmark gestures + UI launch test)
+# Full suite (unit + UI tests): required before the task is done
 xcodebuild -project FogOfWalk/FogOfWalk.xcodeproj -scheme FogOfWalk \
   -destination 'platform=iOS Simulator,name=iPhone 18 Pro' test
 
-# Unit tests only (faster)
+# While iterating: unit tests only, plus the UI test class for the area you changed
 xcodebuild -project FogOfWalk/FogOfWalk.xcodeproj -scheme FogOfWalk \
   -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -only-testing:FogOfWalkTests test
+xcodebuild -project FogOfWalk/FogOfWalk.xcodeproj -scheme FogOfWalk \
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
+  -only-testing:FogOfWalkUITests/StatsSheetTabsTests test
 ```
 
-If that simulator doesn't exist, pick one from `xcrun simctl list devices available | grep iPhone`.
+The four UI tests take most of a full run's time (about 80 of 90 seconds); the 500-plus unit
+tests take about 20. Iterate with unit tests and the relevant UI class, then run the full suite
+once at the end. If that simulator doesn't exist, pick one from
+`xcrun simctl list devices available | grep iPhone`.
 The latest landmark implementation full-suite result is in `docs/evidence/native-landmark-annotations.md`.
 Study-specific evidence remains in `docs/evidence/automatic-pause-resume-prototype.md`.
 
@@ -194,7 +200,7 @@ Study-specific evidence remains in `docs/evidence/automatic-pause-resume-prototy
 6. **New landmark category?** Update the three category maps listed under Landmarks in the codebase guide.
 7. **Every feature or bug fix needs tests.** Bug fixes need a regression test that would have
    caught the bug. Follow the patterns above.
-8. **Run the full suite** (`xcodebuild ... test`), not just the new tests. Build and tests must
-   pass before the task is done.
+8. **Run the full suite** (`xcodebuild ... test`), not just the new tests, before the task is
+   done. Narrower runs are for iterating (see **Build & test**). Build and tests must pass.
 9. **Keep the docs current.** If you change behavior described here, in `docs/CODEBASE.md`
    or in `docs/SYSTEM.md`, update them in the same change.
