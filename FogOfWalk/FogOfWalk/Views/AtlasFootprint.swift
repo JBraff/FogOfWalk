@@ -56,9 +56,11 @@ enum AtlasPalette {
 // MARK: - AtlasFootprint
 
 /// A place card's thumbnail: every cell of the place in its true relative position, on fog.
-/// Once the map behind it has loaded, the fog is the share image's Dusk fog over that map.
+/// Once the map behind it has loaded, it is drawn in the share image's `style`.
 enum AtlasFootprint {
     static let size = CGSize(width: 160, height: 120)
+    /// The share image look the thumbnails use: Labels, the satellite map with names.
+    static let style = AtlasShareStyle.satellite
 
     /// A place smaller than this many cells across is not enlarged further, so a single
     /// cell stays a dot.
@@ -99,7 +101,8 @@ enum AtlasFootprint {
     }
 
     /// - Parameter map: a picture of `layout(of:).mapRect`. With one, every cell is a glowing
-    ///   clearing in the share image's fog; without, every cell is a flat square on plain fog.
+    ///   clearing in the share image's fog, drawn in `style`; without, every cell is a flat
+    ///   square on plain fog.
     static func image(cells: [CellID], isDark: Bool, map: UIImage? = nil,
                       size: CGSize = size, scale: CGFloat = 2) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
@@ -125,7 +128,7 @@ enum AtlasFootprint {
                     over: layout.centres.map { CGPoint(x: $0.x / shrink, y: $0.y / shrink) },
                     cellSize: layout.cellSide / shrink,
                     in: CGRect(x: 0, y: 0, width: size.width / shrink, height: size.height / shrink),
-                    context: context)
+                    context: context, style: style)
                 context.restoreGState()
             } else {
                 context.setFillColor(AtlasPalette.fog(isDark: isDark).cgColor)
@@ -152,7 +155,7 @@ enum AtlasFootprint {
         maps.object(forKey: mapKey(rect, size: size, scale: scale))
     }
 
-    /// A picture of the light map over `rect`, kept for the next time the card is drawn.
+    /// A picture of `style`'s map over `rect`, kept for the next time the card is drawn.
     /// Nil without the network, or when the rectangle runs off the top or bottom of the world.
     static func map(of rect: MKMapRect, size: CGSize = size, scale: CGFloat = 2) async -> UIImage? {
         let world = MKMapSize.world
@@ -164,14 +167,11 @@ enum AtlasFootprint {
         // Photographed at twice the thumbnail's size and drawn at half, so place names are
         // in proportion to the small picture.
         options.size = CGSize(width: size.width * 2, height: size.height * 2)
-        // Always the light map, as on the share image: the dark fog is the contrast.
         options.traitCollection = UITraitCollection { traits in
             traits.userInterfaceStyle = .light
             traits.displayScale = scale
         }
-        let configuration = MKStandardMapConfiguration()
-        configuration.pointOfInterestFilter = .excludingAll
-        options.preferredConfiguration = configuration
+        options.preferredConfiguration = AtlasShareCard.mapConfiguration(for: style.foggedMap)
         guard let image = try? await MKMapSnapshotter(options: options).start().image else { return nil }
         maps.setObject(image, forKey: mapKey(rect, size: size, scale: scale))
         return image

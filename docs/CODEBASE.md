@@ -581,11 +581,11 @@ per cell, because the grid is uniform in degrees).
 areas or by days, the other breaking ties), Cities, States and Countries tabs, and
 a grid of place cards. `AtlasFootprint` draws each card's thumbnail from the place's cells
 in their true relative positions, as white squares on plain fog. That plain thumbnail shows
-first. `AtlasFootprint.map(of:)` then photographs the light map over the same ground
-(`layout(of:).mapRect`) with `MKMapSnapshotter` as the card scrolls into view, keeps it in
-memory for the life of the app, and the card is redrawn with the map under the share
-image's Dusk fog, drawn by the same `AtlasShareCard.drawFog` so the clearings glow the same
-way. Offline, the plain thumbnail stays.
+first. `AtlasFootprint.map(of:)` then photographs the hybrid map (satellite with names)
+over the same ground (`layout(of:).mapRect`) with `MKMapSnapshotter` as the card scrolls into
+view, keeps it in memory for the life of the app, and the card is redrawn in the share
+image's Labels look (`AtlasFootprint.style`), drawn by the same `AtlasShareCard.drawFog` so
+the clearings and their rim glow the same way. Offline, the plain thumbnail stays.
 
 Tapping a card opens `AtlasShareView`. `AtlasShareCard.image(for:cells:)` photographs the
 light map with `MKMapSnapshotter` (it needs the network) and `render` draws over it: dark
@@ -606,7 +606,7 @@ Night (the night map under fog, satellite in the clearings), Vivid (near-black f
 colour in the clearings) and Color (black and white under the fog, colour where explored).
 A look names the map under the fog, the map in the clearings (a second snapshot when they
 differ), each one's colour strength (`adjusted`, Core Image), the fog colour and an optional
-rim glow. The first look, Dusk, is no longer offered there; card thumbnails still use it.
+rim glow. The first look, Dusk, is no longer offered there. Card thumbnails use Labels.
 
 ## Implementation details
 
