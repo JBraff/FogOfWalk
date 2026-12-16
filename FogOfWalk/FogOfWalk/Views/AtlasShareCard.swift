@@ -151,6 +151,11 @@ enum AtlasShareCard {
         }
     }
 
+    /// How much wider than the ground to frame the image is: room around a walk, and a thin
+    /// margin around a border, so a country's border nearly meets the image's edges.
+    static let walkPadding = 1.24
+    static let borderPadding = 1.06
+
     /// The 4:5 map rectangle to photograph for a place with these cells. With the place's
     /// border, it holds the part of the border walked in (`AtlasBorder.frame(around:)`), so a
     /// state shows all of itself, however little was walked. A border too small to frame by,
@@ -158,10 +163,11 @@ enum AtlasShareCard {
     static func mapRect(for cells: [CellID], level: AtlasLevel, border: AtlasBorder? = nil) -> MKMapRect {
         var box = AtlasGeometry.boundingMapRect(of: AtlasGeometry.mapPoints(for: cells))
         guard !box.isNull else { return .world }
-        if let border, border.frames { box = border.frame(around: box) }
+        let framedByBorder = border?.frames == true
+        if let border, framedByBorder { box = border.frame(around: box) }
         let latitude = MKMapPoint(x: 0, y: box.midY).coordinate.latitude
         let minimum = minimumMeters(for: border == nil ? level : .cities) * MKMapPointsPerMeterAtLatitude(latitude)
-        let padding = 1.24
+        let padding = framedByBorder ? borderPadding : walkPadding
         let contentAspect = Double(size.width) / (Double(size.height) * (contentBottom - contentTop))
         let aspect = Double(size.height / size.width)
         let world = MKMapSize.world
