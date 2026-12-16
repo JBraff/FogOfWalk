@@ -269,4 +269,29 @@ final class AtlasModelTests: XCTestCase {
             XCTAssertEqual(Set(model.places.map(\.name)), ["Alder", "Birch"])
         }
     }
+
+    // A backup imported in the Settings tab can replace the cells at the same count; leaving
+    // Settings invalidates the atlas so it rereads them.
+    func testInvalidateRereadsAtTheSameCellCount() async {
+        await MainActor.run {
+            let container = makeInMemoryContainer()
+            let context = container.viewContext
+            let stored = VisitedCell(context: context)
+            stored.cellX = 0
+            stored.cellSizeMeters = kCellSizeMeters
+            stored.firstVisited = self.daysAgo(1)
+            stored.locality = "Alder"
+            try? context.save()
+
+            let model = AtlasModel()
+            model.loadIfChanged(context: context, cellCount: 1)
+            XCTAssertEqual(model.places.map(\.name), ["Alder"])
+
+            stored.locality = "Birch"
+            try? context.save()
+            model.invalidate()
+            model.loadIfChanged(context: context, cellCount: 1)
+            XCTAssertEqual(model.places.map(\.name), ["Birch"])
+        }
+    }
 }

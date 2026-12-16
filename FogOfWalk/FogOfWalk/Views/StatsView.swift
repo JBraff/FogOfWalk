@@ -5,7 +5,6 @@ struct StatsView: View {
     @Environment(LocationService.self)   private var locationService
     @Environment(GridSettings.self)      private var gridSettings
     @Binding var showStats: Bool
-    @Binding var showSettings: Bool
 
     var body: some View {
         HStack(spacing: 16) {
@@ -42,17 +41,13 @@ struct StatsView: View {
                     .foregroundStyle(.orange)
             }
 
+            // Opens the sheet with the Atlas, Stats and Settings tabs.
             Button { showStats = true } label: {
-                Image(systemName: "chart.bar.xaxis")
+                Image(systemName: "map")
                     .font(.title2)
             }
-            .accessibilityLabel("Discovery statistics")
-
-            Button { showSettings = true } label: {
-                Image(systemName: "gearshape")
-                    .font(.title2)
-            }
-            .accessibilityLabel("Settings")
+            .accessibilityLabel("Atlas, Stats and Settings")
+            .accessibilityIdentifier("openAtlas")
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)

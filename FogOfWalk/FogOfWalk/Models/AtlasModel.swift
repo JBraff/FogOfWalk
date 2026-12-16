@@ -235,11 +235,17 @@ final class AtlasModel {
     @ObservationIgnored private var loadedCellCount: Int?
 
     /// Loads the atlas unless it was already read at `cellCount` cells. Coming back from a
-    /// share image or the classic screen re-runs the atlas's task, and rereading every cell
+    /// share image or another tab re-runs the atlas's task, and rereading every cell
     /// is only worth it when something was added. A failed read is tried again next time.
     func loadIfChanged(context: NSManagedObjectContext, cellCount: Int) {
         guard loadedCellCount != cellCount, load(context: context) else { return }
         loadedCellCount = cellCount
+    }
+
+    /// Makes the next `loadIfChanged` reread the cells whatever the count. A backup imported
+    /// in the Settings tab can replace the cells without changing how many there are.
+    func invalidate() {
+        loadedCellCount = nil
     }
 
     /// Returns false, leaving the atlas as it was, when the cells could not be read.

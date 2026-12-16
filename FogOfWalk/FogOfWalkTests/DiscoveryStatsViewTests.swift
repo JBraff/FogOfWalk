@@ -16,6 +16,16 @@ final class DiscoveryStatsViewTests: XCTestCase {
         (0..<count).map { stat("Area \($0)", count - $0) }
     }
 
+    // MARK: - Tabs
+
+    // Settings has no button on the map, so the stats sheet's tabs, built from these cases,
+    // are its only way in.
+    func testSheetTabsAreAtlasStatsAndSettings() {
+        XCTAssertEqual(StatsScreen.allCases, [.atlas, .stats, .settings])
+        XCTAssertEqual(StatsScreen.allCases.map(\.title), ["Atlas", "Stats", "Settings"])
+        XCTAssertEqual(Set(StatsScreen.allCases.map(\.systemImage)).count, StatsScreen.allCases.count)
+    }
+
     // MARK: - By Location list cap
 
     // Regression: the By Location section rendered every locality row, so a busy
