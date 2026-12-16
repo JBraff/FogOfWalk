@@ -276,9 +276,12 @@ final class SoftFogRendererTests: XCTestCase {
         let span = 5_000_000.0
         let c = point(center, span: span)
         func clearedPixels(_ image: CGImage) -> Int {
+            // Draw the image once: the CGImage overload of pixelColor redraws it for every pixel read.
+            let buffer = pixelBuffer(for: image)
             var count = 0
             for dx in -15...15 { for dy in -15...15
-                where pixelColor(at: CGPoint(x: c.x + CGFloat(dx), y: c.y + CGFloat(dy)), in: image).a < 100 {
+                where pixelColor(at: CGPoint(x: c.x + CGFloat(dx), y: c.y + CGFloat(dy)), in: buffer,
+                                 width: image.width, height: image.height).a < 100 {
                 count += 1
             } }
             return count

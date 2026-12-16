@@ -154,15 +154,17 @@ xcodebuild -project FogOfWalk/FogOfWalk.xcodeproj -scheme FogOfWalk \
 
 # While iterating: unit tests only, plus the UI test class for the area you changed
 xcodebuild -project FogOfWalk/FogOfWalk.xcodeproj -scheme FogOfWalk \
-  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -parallel-testing-worker-count 2 \
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -parallel-testing-enabled NO \
   -only-testing:FogOfWalkTests test
 xcodebuild -project FogOfWalk/FogOfWalk.xcodeproj -scheme FogOfWalk \
   -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -parallel-testing-worker-count 2 \
   -only-testing:FogOfWalkUITests/StatsSheetTabsTests test
 ```
 
-The UI tests take most of a full run's time; the 500-plus unit tests take about 20 seconds.
+The UI tests take most of a full run's time; the 500-plus unit tests take about 13 seconds.
 Iterate with unit tests and the relevant UI class, then run the full suite once at the end.
+Run unit tests alone without parallel workers: they then run on the simulator itself instead of
+booting clones, which took about 29 seconds end to end against 38 with two workers.
 Keep `-parallel-testing-worker-count 2`: Xcode runs tests on clones of the simulator, and its
 default worker count boots more clones than there are UI test classes. A spare clone's runner
 then often fails to launch and marks the run failed even though every test passed. Two workers
