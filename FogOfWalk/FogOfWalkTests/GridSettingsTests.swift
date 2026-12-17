@@ -18,7 +18,13 @@ final class GridSettingsTests: XCTestCase {
                 defaults.set(legacy, forKey: "com.fogofwalk.highlightToday")
                 XCTAssertEqual(GridSettings(defaults: defaults).todayHighlight, expected)
             }
-            XCTAssertEqual(GridSettings(defaults: makeDefaults()).todayHighlight, .off)
+        }
+    }
+
+    func testHighlightIsOnByDefault() async {
+        await MainActor.run {
+            XCTAssertEqual(GridSettings(defaults: makeDefaults()).todayHighlight, .newToday)
+            XCTAssertEqual(GridSettings(defaults: nil).todayHighlight, .newToday)
         }
     }
 

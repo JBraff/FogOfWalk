@@ -182,7 +182,8 @@ final class GridSettings {
            let saved = TodayHighlight(rawValue: raw) {
             todayHighlight = saved
         } else {
-            todayHighlight = defaults?.bool(forKey: Keys.legacyHighlightToday) == true ? .newToday : .off
+            // On by default, showing discovered squares; an explicit earlier "off" stays off.
+            todayHighlight = defaults?.object(forKey: Keys.legacyHighlightToday) as? Bool == false ? .off : .newToday
         }
         highlightRange = defaults?.string(forKey: Keys.highlightRange).flatMap(HighlightRange.init(rawValue:)) ?? .today
         showLandmarks  = defaults?.bool(forKey: Keys.showLandmarks) ?? false

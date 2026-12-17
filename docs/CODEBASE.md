@@ -167,7 +167,7 @@ Seven `@MainActor @Observable` objects are created in `AppServices.init` during
 | Type | Role |
 |------|------|
 | `ExplorationStore` | Source of truth for visited cells, today/total counts, highlight cache; wraps Core Data |
-| `GridSettings` | `todayHighlight` (cells discovered, cells visited, or off) with `highlightRange` (Today, 7 days or 30 days, counting today, as on the Stats screen), `showLandmarks` (pin display) and `fogStyle` (Original, Trail or Spotlight; Original is the default), `showLocationMarker` (blue dot display; on by default), `boostVisitedAreas` (larger minimum cell size when zoomed out; on by default), `adminMode` (shows Battery and Flights in Settings; off by default) |
+| `GridSettings` | `todayHighlight` (cells discovered, cells visited, or off; discovered by default) with `highlightRange` (Today, 7 days or 30 days, counting today, as on the Stats screen), `showLandmarks` (pin display) and `fogStyle` (Original, Trail or Spotlight; Original is the default), `showLocationMarker` (blue dot display; on by default), `boostVisitedAreas` (larger minimum cell size when zoomed out; on by default), `adminMode` (shows Battery and Flights in Settings; off by default) |
 | `LocationService` | Permission, tracking, Pause When Still, Study source/OFF control; exposes `onLocationUpdate` |
 | `LocalityGeocoder` | Background reverse-geocoding queue for new and untagged cells |
 | `LandmarkStore` | Landmark rows and discovery state; owns the Wikidata migration |
