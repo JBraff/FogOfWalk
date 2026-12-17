@@ -70,10 +70,11 @@ final class FogRefreshTests: XCTestCase {
             XCTAssertEqual(renderer.fullRedraws, 3)
             XCTAssertTrue(renderer.appearance.isDark)
 
-            coordinator.gridSettings.todayHighlight = .walkedToday
+            XCTAssertTrue(renderer.appearance.highlightActive, "The highlight is on by default")
+            coordinator.gridSettings.todayHighlight = .off
             XCTAssertTrue(coordinator.refreshFogIfChanged(in: .active))
             XCTAssertEqual(renderer.fullRedraws, 4)
-            XCTAssertTrue(renderer.appearance.highlightActive)
+            XCTAssertFalse(renderer.appearance.highlightActive)
 
             XCTAssertTrue(renderer.appearance.boostVisited)
             coordinator.gridSettings.boostVisitedAreas = false
