@@ -93,7 +93,7 @@ compile-time flag, so Study code is compiled into the normal binary too.
 | | Normal Fog | Study app |
 |---|---|---|
 | Bundle ID | `com.jeremybraff.fogofwalk` (checked-in) | `com.jeremybraff.fogofwalk.study` (build override) |
-| Display / product name | `Fog-Of-Walk` / `Fog-Of-Walk` | `Fog Walk Study` / `Fog-Walk-Study` |
+| Display / product name | `Fog of Walk` / `Fog-Of-Walk` | `Fog Walk Study` / `Fog-Walk-Study` |
 | Tracking source | Legacy `CLLocationManager`, or `liveUpdates` while Settings → Pause When Still is on (on by default) | Persisted choice: Legacy, or `liveUpdates` ("Automatic pause/resume") |
 | Extra UI | Settings → Battery: Pause When Still (admin mode only) | Settings → Location Study: source picker, tracking-OFF control, diagnostic capture/export, motion query |
 

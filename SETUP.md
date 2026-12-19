@@ -13,6 +13,10 @@ to regenerate the bundled landmark database if you need to.
   `FogOfWalk`, `FogOfWalkTests`, and `FogOfWalkUITests` groups. New files added under those
   directories are picked up automatically — there is no per-file membership list to maintain.
   `Info.plist` is the one explicit exception: it's referenced directly via `INFOPLIST_FILE`.
+- **iPhone only.** The app target sets `TARGETED_DEVICE_FAMILY = 1`; there is no iPad support.
+- **Privacy manifest:** `FogOfWalk/PrivacyInfo.xcprivacy` declares the required-reason APIs the
+  app uses (UserDefaults, file timestamps) and that it collects and tracks nothing. Update it
+  when adding another required-reason API or any data collection.
 - **Product naming:** `PRODUCT_NAME = "Fog-Of-Walk"` while `PRODUCT_MODULE_NAME` is pinned to
   `FogOfWalk`, so the built bundle is `Fog-Of-Walk.app` but `@testable import FogOfWalk` still
   works. Test targets point `TEST_HOST` at `Fog-Of-Walk.app`.
@@ -82,7 +86,7 @@ check that the code compiles, but it does not run the tests.
 | `NSLocationWhenInUseUsageDescription` | `Fog of Walk uncovers the map as you explore your neighborhood.` |
 | `NSLocationAlwaysAndWhenInUseUsageDescription` | `Background location lets Fog of Walk track your path even when your phone is in your pocket.` |
 | `NSMotionUsageDescription` | Study wording: post-run motion/step history. Shipped by both identities, used only by the Study app. |
-| `CFBundleDisplayName` | `$(FOG_APP_DISPLAY_NAME)`: `Fog-Of-Walk` by default, overridden for the Study app |
+| `CFBundleDisplayName` | `$(FOG_APP_DISPLAY_NAME)`: `Fog of Walk` by default, overridden for the Study app |
 | `UIBackgroundModes` | Array → Item 0: `location` |
 | `UIApplicationSupportsMultipleScenes` | `false` |
 | `ITSAppUsesNonExemptEncryption` | `false`: the app has no networking or cryptography of its own, so TestFlight skips the export-compliance question. Revisit if that changes. |
