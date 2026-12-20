@@ -28,6 +28,31 @@ final class StatsSheetTabsTests: XCTestCase {
         XCTAssertTrue(app.tabBars.firstMatch.waitForNonExistence(timeout: 5))
     }
 
+    // Saved tracked time is passed as launch arguments, which override the app's defaults.
+    @MainActor
+    func testAdminSettingsShowWhatUnpausedTrackingWasDoing() {
+        continueAfterFailure = false
+        allowLocationIfAsked()
+        let hour = Int(Date().timeIntervalSinceReferenceDate / 3_600)
+        let saved = #"{"hours":{"\#(hour)":{"nearRest":18300,"walkingPace":4200,"faster":1500,"noFix":0}}}"#
+        let app = XCUIApplication()
+        app.launchArguments = ["-com.fogofwalk.adminMode", "YES",
+                               "-com.fogofwalk.pauseWhenStill.trackedTime",
+                               "<" + saved.utf8.map { String(format: "%02x", $0) }.joined() + ">"]
+        app.launch()
+
+        XCTAssertTrue(app.buttons["openAtlas"].waitForExistence(timeout: 10))
+        app.buttons["openAtlas"].tap()
+        app.tabBars.buttons["Settings"].tap()
+        let tracked = app.descendants(matching: .any)["pauseWhenStillTrackedTime"]
+        for _ in 0..<4 where !tracked.exists { app.swipeUp() }
+        XCTAssertTrue(tracked.waitForExistence(timeout: 5), "Admin Settings must show the tracking breakdown")
+        for part in ["Near where it last rested, 5 hr, 5 min", "At walking pace, 1 hr, 10 min",
+                     "Faster, 25 min", "Waiting for a location, 0 min"] {
+            XCTAssertTrue(tracked.label.contains(part), "\(part) missing from: \(tracked.label)")
+        }
+    }
+
     // Regression: a replacement in the Settings tab left the Atlas showing a place it removed.
     // The fixture swaps Alder's cell for Birch's at the same count.
     @MainActor

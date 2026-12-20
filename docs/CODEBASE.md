@@ -43,6 +43,7 @@ FogOfWalk/
       ExplorationRecorder.swift      # The recording path (location → cell → landmark ingest/discovery); connect()
       FlightMode.swift               # Skips samples at plane speed; reports the takeoff cells to remove
       StationaryLocationSource.swift # CLLocationUpdate.liveUpdates source (Pause When Still and Study); LocationSource enum
+      TrackedTime.swift              # Hour buckets of unpaused tracking time by activity, for the Settings breakdown
       LocationStudyDiagnostics.swift # Study-only opt-in JSONL capture; shadow sample validator
       StudyMotionReference.swift     # Study-only post-run Core Motion/pedometer history query
       BundledLandmarkSource.swift    # SQLite R-tree query over landmarks.sqlite
@@ -65,7 +66,7 @@ FogOfWalk/
       AtlasShareCard.swift           # Share image: map snapshot under fog with a caption (pure CG over MKMapSnapshotter)
       AtlasShareView.swift           # Full-screen share images, swiped between places (pinch to zoom), with a look picker, Share and Show on Map
       ZoomableImageView.swift        # Pinch-to-zoom image (UIScrollView) for the full-screen share image
-      SettingsView.swift             # Fog style picker, Show Landmarks and Boost Visited Areas switches; Pause When Still switch (normal Fog, admin mode only); Flight Mode status and Clear Flight Data, and the place Relabel progress (admin mode or Study); backup export/import; Study-only "Location Study" section; Version row and Admin Mode switch
+      SettingsView.swift             # Fog style picker, Show Landmarks and Boost Visited Areas switches; Pause When Still switch with its paused time, tracking breakdown and missed walks (normal Fog, admin mode only); Flight Mode status and Clear Flight Data, and the place Relabel progress (admin mode or Study); backup export/import; Study-only "Location Study" section; Version row and Admin Mode switch
       LocationPermissionBanner.swift # Banner for denied location or While Using → Always upgrade
   FogOfWalkTests/                    # XCTest unit tests: roughly one <Type>Tests.swift per production type, plus
                                      # FogOfWalkTests.swift (GridMath) and StudyTrackingControlTests.swift (Study OFF)
@@ -233,6 +234,22 @@ a faster live fix must also be farther than its speed covers in `resumeAllowance
 which is 1.5 km at 25 m/s; a fix with no speed is judged at 200 m. A legacy fix after a
 fallback gets no allowance, since the start was already missed. The log is kept for a week under
 `com.fogofwalk.pauseWhenStill.missedWalks`, and Settings lists it under the switch.
+
+Tracked time (normal Fog only): `LocationService.trackedDuration` reports what the phone was
+doing while tracking was not paused in the past 24 hours, as seconds per `TrackedActivity`.
+Each live update or legacy fix adds the time since the previous one, measured on `uptime`,
+unless that was more than `trackedGapLimit` (30 seconds) ago or the live source reports the
+phone still. `lastRestingSpot` is where the live source last reported the phone still, whatever
+the fix's accuracy; unlike the resting point it is kept after the phone moves on, saved under
+`com.fogofwalk.pauseWhenStill.lastRestingSpot`, and forgotten only when the switch is turned off.
+A fix within `nearRestRadius` (100 m) of it, or within the fix's own error radius if larger,
+counts as near where it rested; any other fix counts as walking pace or, from
+`fasterThanWalking` (2.5 m/s), faster; a live update with no usable fix counts as waiting for a
+location. Legacy tracking of a phone that is not moving delivers no fixes, so that time is not
+counted. `TrackedTime` keeps the seconds in hour buckets for a day, saved under
+`com.fogofwalk.pauseWhenStill.trackedTime` at most once a minute and whenever a pause begins.
+Settings lists the four totals under the paused time while the switch is on, or once any
+reaches a minute.
 
 Paused time: a pause opens when the live source reports the phone still and closes when it
 reports movement or `syncSourceWithPauseWhenStill` chooses legacy (switch off, fallback, lost
