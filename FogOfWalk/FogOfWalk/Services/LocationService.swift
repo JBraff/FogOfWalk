@@ -118,6 +118,25 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     static let pausesKey = "com.fogofwalk.pauseWhenStill.pauses"
     static let pauseStartedAtKey = "com.fogofwalk.pauseWhenStill.pauseStartedAt"
     static let pauseRetention: TimeInterval = 24 * 60 * 60
+    /// What the phone was doing while tracking was not paused, for Settings. Each tracking
+    /// event adds the time since the previous one, unless that was more than
+    /// `trackedGapLimit` ago or the live source reported the phone still. It is saved once a
+    /// minute and when a pause begins, since iOS may then suspend the app.
+    @ObservationIgnored private var trackedTime: TrackedTime
+    @ObservationIgnored private var lastTrackedAt: TimeInterval?
+    @ObservationIgnored private var trackedTimeSavedAt: TimeInterval?
+    @ObservationIgnored private var trackedTimeIsUnsaved = false
+    static let trackedTimeKey = "com.fogofwalk.pauseWhenStill.trackedTime"
+    static let trackedGapLimit: TimeInterval = 30
+    static let trackedTimeSaveInterval: TimeInterval = 60
+    /// Where the live source last reported the phone still, whatever the fix's accuracy, kept
+    /// after the phone moves on and saved for a relaunch. A fix within `nearRestRadius` of it,
+    /// or within its own error radius if larger, counts as moving around that place.
+    @ObservationIgnored private var lastRestingSpot: CLLocation?
+    static let lastRestingSpotKey = "com.fogofwalk.pauseWhenStill.lastRestingSpot"
+    static let nearRestRadius: CLLocationDistance = 100
+    /// A fix at this speed (9 km/h) or more is faster than walking.
+    static let fasterThanWalking: CLLocationSpeed = 2.5
 
     /// Normal Fog keeps the blue dot with either source: the map already drops its own
     /// location request in the background. Study's live arm turns the dot off.
@@ -173,6 +192,60 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
             pauseStartedAt = nil
             defaults.removeObject(forKey: Self.pauseStartedAtKey)
             defaults.set(try? JSONEncoder().encode(pauses), forKey: Self.pausesKey)
+        }
+    }
+
+    /// Seconds of unpaused tracking per activity in the 24 hours before `now`, for Settings.
+    func trackedDuration(now: Date = Date()) -> [TrackedActivity: TimeInterval] {
+        trackedTime.totals(now: now)
+    }
+
+    /// Counts the time since the previous tracking event toward what `fix` shows the phone
+    /// doing. `moving` is false while the live source reports the phone still. A nil `fix`
+    /// is a live update without a usable location. Legacy tracking of a phone that is not
+    /// moving delivers no fixes, so that time is not counted.
+    private func noteTrackedTime(_ fix: CLLocation?, moving: Bool) {
+        guard !isStudyApp else { return }
+        let now = uptime()
+        defer { lastTrackedAt = moving ? now : nil }
+        guard moving else {
+            // The last recorded fix is where the phone rests when this update brings none.
+            setLastRestingSpot(fix ?? currentLocation ?? lastRestingSpot)
+            return saveTrackedTime(at: now)
+        }
+        guard let last = lastTrackedAt, (0...Self.trackedGapLimit).contains(now - last) else { return }
+        let activity: TrackedActivity
+        if let fix {
+            if let spot = lastRestingSpot,
+               fix.distance(from: spot) <= max(Self.nearRestRadius, fix.horizontalAccuracy) {
+                activity = .nearRest
+            } else {
+                activity = fix.speed >= Self.fasterThanWalking ? .faster : .walkingPace
+            }
+        } else {
+            activity = .noFix
+        }
+        trackedTime.add(now - last, to: activity, at: Date())
+        trackedTimeIsUnsaved = true
+        if trackedTimeSavedAt.map({ now - $0 >= Self.trackedTimeSaveInterval }) ?? true {
+            saveTrackedTime(at: now)
+        }
+    }
+
+    private func saveTrackedTime(at now: TimeInterval) {
+        guard trackedTimeIsUnsaved else { return }
+        trackedTimeIsUnsaved = false
+        trackedTimeSavedAt = now
+        defaults.set(try? JSONEncoder().encode(trackedTime), forKey: Self.trackedTimeKey)
+    }
+
+    private func setLastRestingSpot(_ spot: CLLocation?) {
+        guard spot != lastRestingSpot else { return }
+        lastRestingSpot = spot
+        if let spot, let data = try? NSKeyedArchiver.archivedData(withRootObject: spot, requiringSecureCoding: true) {
+            defaults.set(data, forKey: Self.lastRestingSpotKey)
+        } else {
+            defaults.removeObject(forKey: Self.lastRestingSpotKey)
         }
     }
 
@@ -248,6 +321,10 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         self.pauses = self.isStudyApp ? [] : defaults.data(forKey: Self.pausesKey)
             .flatMap { try? JSONDecoder().decode([DateInterval].self, from: $0) } ?? []
         self.pauseStartedAt = self.isStudyApp ? nil : defaults.object(forKey: Self.pauseStartedAtKey) as? Date
+        self.trackedTime = self.isStudyApp ? TrackedTime() : defaults.data(forKey: Self.trackedTimeKey)
+            .flatMap { try? JSONDecoder().decode(TrackedTime.self, from: $0) } ?? TrackedTime()
+        self.lastRestingSpot = self.isStudyApp ? nil : defaults.data(forKey: Self.lastRestingSpotKey)
+            .flatMap { try? NSKeyedUnarchiver.unarchivedObject(ofClass: CLLocation.self, from: $0) }
         self.makeStationarySource = makeStationarySource
         super.init()
         manager.delegate                           = self
@@ -315,7 +392,10 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         guard !isStudyApp, enabled != pauseWhenStill else { return }
         pauseWhenStill = enabled
         defaults.set(enabled, forKey: Self.pauseWhenStillKey)
-        if !enabled { setRestingPoint(nil) }
+        if !enabled {
+            setRestingPoint(nil)
+            setLastRestingSpot(nil)
+        }
         restartIfAuthorized(reason: .setting)
     }
 
@@ -574,6 +654,9 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
                 }
             }
             if isPaused != stationary { isPaused = stationary }
+            // Counted however this update ends: a missing or cached fix is still tracking time.
+            var fresh: CLLocation?
+            defer { noteTrackedTime(fresh, moving: !stationary) }
             guard let location else { return }
             // A cached fix cannot establish walking resume or add old exploration.
             // Do not change the legacy policy or invent locations between samples.
@@ -590,6 +673,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
             diagnostics.recordBatch([location], receivedAt: receivedAt, sessionStartedAt: sessionStartedAt)
             currentLocation = location
             noteRecordedFix(location, live: true, still: stationary)
+            fresh = location
             onLocationUpdate?(location)
         }
     }
@@ -706,6 +790,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
             self.currentLocation = location
             self.isPaused = false
             self.noteRecordedFix(location, live: false, still: false)
+            self.noteTrackedTime(location, moving: true)
             self.onLocationUpdate?(location)
         }
     }

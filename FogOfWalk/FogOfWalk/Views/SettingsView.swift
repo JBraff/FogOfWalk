@@ -59,6 +59,7 @@ struct SettingsView: View {
 
                 if !locationService.isStudyApp && gridSettings.adminMode {
                     Section {
+                        let format = Duration.UnitsFormatStyle(allowedUnits: [.hours, .minutes], width: .abbreviated)
                         Toggle("Pause When Still", isOn: Binding(
                             get: { locationService.pauseWhenStill },
                             set: { locationService.setPauseWhenStill($0) }
@@ -72,12 +73,27 @@ struct SettingsView: View {
                         if locationService.pauseWhenStill,
                            locationService.locationSource == .liveUpdates || locationService.pausedDuration() > 0 {
                             TimelineView(.everyMinute) { context in
-                                let format = Duration.UnitsFormatStyle(allowedUnits: [.hours, .minutes], width: .abbreviated)
                                 let lastHour = Duration.seconds(locationService.pausedDuration(inPast: 60 * 60, now: context.date))
                                 let lastDay = Duration.seconds(locationService.pausedDuration(now: context.date))
                                 Text("Paused \(lastHour.formatted(format)) in the past hour and \(lastDay.formatted(format)) in the past 24 hours.")
                                     .foregroundStyle(.secondary)
                                     .accessibilityIdentifier("pauseWhenStillPausedTime")
+                            }
+                        }
+                        if locationService.pauseWhenStill
+                            || locationService.trackedDuration().values.contains(where: { $0 >= 60 }) {
+                            TimelineView(.everyMinute) { context in
+                                let tracked = locationService.trackedDuration(now: context.date)
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text("Tracking in the past 24 hours")
+                                    ForEach(TrackedActivity.allCases, id: \.self) { activity in
+                                        LabeledContent(activity.settingsLabel,
+                                                       value: Duration.seconds(tracked[activity] ?? 0).formatted(format))
+                                    }
+                                    .foregroundStyle(.secondary)
+                                }
+                                .accessibilityElement(children: .combine)
+                                .accessibilityIdentifier("pauseWhenStillTrackedTime")
                             }
                         }
                         if locationService.pauseWhenStillNeedsAlways {
@@ -103,7 +119,7 @@ struct SettingsView: View {
                     } header: {
                         Text("Battery")
                     } footer: {
-                        Text("Stops locating while your phone is still and starts again when you move, which should use less battery. This is experimental. A missed walk is one whose start iOS didn't record. Its time is when tracking caught up, and its distance is a straight line, so the walk was at least that long.")
+                        Text("Stops locating while your phone is still and starts again when you move, which should use less battery. This is experimental. A missed walk is one whose start iOS didn't record. Its time is when tracking caught up, and its distance is a straight line, so the walk was at least that long. Tracking shows what your phone was doing while not paused: moving within 100 m of where it last rested, travelling at walking pace or faster, or waiting for a location.")
                     }
                 }
 

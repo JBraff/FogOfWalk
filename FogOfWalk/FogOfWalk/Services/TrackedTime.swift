@@ -1,0 +1,54 @@
+import Foundation
+
+/// What the phone was doing while tracking ran unpaused, for the Settings breakdown.
+enum TrackedActivity: String, CaseIterable {
+    /// Within `LocationService.nearRestRadius` of where the phone last rested.
+    case nearRest
+    case walkingPace
+    case faster
+    /// The live source reported movement without a usable fix.
+    case noFix
+
+    var settingsLabel: String {
+        switch self {
+        case .nearRest:    "Near where it last rested"
+        case .walkingPace: "At walking pace"
+        case .faster:      "Faster"
+        case .noFix:       "Waiting for a location"
+        }
+    }
+}
+
+/// Seconds of unpaused tracking per activity, kept in hour buckets for the past day.
+struct TrackedTime: Codable, Equatable {
+    static let retention: TimeInterval = 24 * 60 * 60
+    private static let hour: TimeInterval = 60 * 60
+
+    /// Hours since the reference date, each holding seconds by `TrackedActivity.rawValue`.
+    private var hours: [Int: [String: TimeInterval]] = [:]
+
+    mutating func add(_ seconds: TimeInterval, to activity: TrackedActivity, at date: Date) {
+        let hour = Int((date.timeIntervalSinceReferenceDate / Self.hour).rounded(.down))
+        if hours[hour] == nil {
+            let oldest = hour - Int(Self.retention / Self.hour)
+            hours = hours.filter { $0.key >= oldest }
+        }
+        hours[hour, default: [:]][activity.rawValue, default: 0] += seconds
+    }
+
+    /// Seconds per activity in the day before `now`. The hour that day starts in counts in
+    /// proportion to its overlap.
+    func totals(now: Date = Date()) -> [TrackedActivity: TimeInterval] {
+        let from = now.timeIntervalSinceReferenceDate - Self.retention
+        var totals: [TrackedActivity: TimeInterval] = [:]
+        for (hour, seconds) in hours {
+            let end = TimeInterval(hour + 1) * Self.hour
+            let share = min(1, max(0, (end - from) / Self.hour))
+            guard share > 0, TimeInterval(hour) * Self.hour <= now.timeIntervalSinceReferenceDate else { continue }
+            for activity in TrackedActivity.allCases {
+                totals[activity, default: 0] += (seconds[activity.rawValue] ?? 0) * share
+            }
+        }
+        return totals
+    }
+}

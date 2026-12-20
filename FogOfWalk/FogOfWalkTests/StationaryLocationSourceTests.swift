@@ -690,6 +690,103 @@ final class StationaryLocationSourceTests: XCTestCase {
         }
     }
 
+    func testTrackedTimeSplitsUnpausedTrackingByWhatThePhoneWasDoing() async {
+        await MainActor.run {
+            let h = LiveTestHarness(isStudyApp: false, pauseWhenStill: true)
+            h.service.requestPermissionAndStart()
+            h.source.emit(location: sample(latitude: 40), stationary: true)
+            h.clock.uptime += 3_600
+            h.source.emit(location: sample(latitude: 40.0001), stationary: false)
+            XCTAssertTrue(h.service.trackedDuration().values.allSatisfy { $0 == 0 }, "The pause is not tracking time")
+            h.clock.uptime += 10
+            h.source.emit(location: sample(latitude: 40.0005, speed: 15), stationary: false)
+            h.clock.uptime += 20
+            h.source.emit(location: sample(latitude: 40.01, speed: 1.4), stationary: false)
+            h.clock.uptime += 5
+            h.source.emit(location: sample(latitude: 40.02, speed: 15), stationary: false)
+            h.clock.uptime += 7
+            h.source.emit(stationary: false)
+            h.clock.uptime += 3
+            h.source.emit(location: sample(latitude: 40.02, time: Date().addingTimeInterval(-60)), stationary: false)
+            h.clock.uptime += LocationService.trackedGapLimit + 1
+            h.source.emit(location: sample(latitude: 40.03, speed: 15), stationary: false)
+            h.clock.uptime += 4
+            h.source.emit(location: sample(latitude: 40.03, speed: 0), stationary: true)
+            h.clock.uptime += 2
+            h.source.emit(location: sample(latitude: 40.0301), stationary: false)
+
+            let tracked = h.service.trackedDuration()
+            XCTAssertEqual(tracked[.nearRest] ?? 0, 10, accuracy: 0.001, "Within 100 m of the resting spot, whatever the speed")
+            XCTAssertEqual(tracked[.walkingPace] ?? 0, 20, accuracy: 0.001)
+            XCTAssertEqual(tracked[.faster] ?? 0, 5, accuracy: 0.001, "The longer gap and the fix that began a pause add nothing")
+            XCTAssertEqual(tracked[.noFix] ?? 0, 10, accuracy: 0.001, "A missing fix and a cached one")
+
+            // The pause saved it, so a relaunch keeps it, along with where the phone last rested.
+            let relaunched = LiveTestHarness(isStudyApp: false, pauseWhenStill: true, defaults: h.defaults)
+            XCTAssertEqual(relaunched.service.trackedDuration(), tracked)
+            relaunched.service.requestPermissionAndStart()
+            relaunched.source.emit(location: sample(latitude: 40.0301), stationary: false)
+            relaunched.clock.uptime += 10
+            relaunched.source.emit(location: sample(latitude: 40.0302), stationary: false)
+            relaunched.clock.uptime += 5
+            relaunched.source.emit(location: sample(latitude: 40.0315, accuracy: 300), stationary: false)
+            XCTAssertEqual(relaunched.service.trackedDuration()[.nearRest] ?? 0, 25, accuracy: 0.001,
+                           "A coarse fix whose error radius reaches the resting spot is still near it")
+            XCTAssertEqual(relaunched.service.trackedDuration()[.walkingPace] ?? 0, 20, accuracy: 0.001)
+
+            let study = LiveTestHarness(persistedSource: "liveUpdates")
+            study.service.requestPermissionAndStart()
+            study.source.emit(location: sample(latitude: 40), stationary: false)
+            study.clock.uptime += 10
+            study.source.emit(location: sample(latitude: 40), stationary: false)
+            XCTAssertTrue(study.service.trackedDuration().isEmpty, "Study keeps no tracked time")
+            XCTAssertNil(study.defaults.data(forKey: LocationService.trackedTimeKey))
+        }
+    }
+
+    func testTrackedTimeIsSavedOnceAMinuteWhileMoving() async {
+        await MainActor.run {
+            let h = LiveTestHarness(isStudyApp: false, pauseWhenStill: true)
+            h.service.requestPermissionAndStart()
+            @MainActor func saved() -> TimeInterval {
+                LiveTestHarness(isStudyApp: false, pauseWhenStill: true, defaults: h.defaults)
+                    .service.trackedDuration()[.walkingPace] ?? 0
+            }
+            h.source.emit(location: sample(), stationary: false)
+            for _ in 0..<3 {
+                h.clock.uptime += 25
+                h.source.emit(location: sample(), stationary: false)
+            }
+            XCTAssertEqual(saved(), 25, accuracy: 0.001, "The first count is saved, and the next two wait")
+            h.clock.uptime += 25
+            h.source.emit(location: sample(), stationary: false)
+            XCTAssertEqual(saved(), 100, accuracy: 0.001)
+        }
+    }
+
+    func testLegacyFixesCountAsTrackedTimeAndTurningTheSwitchOffForgetsTheRestingSpot() async {
+        let h = await MainActor.run { () -> LiveTestHarness in
+            let h = LiveTestHarness(isStudyApp: false, pauseWhenStill: true)
+            h.service.requestPermissionAndStart()
+            h.source.emit(location: sample(latitude: 40), stationary: true)
+            h.service.setPauseWhenStill(false)
+            XCTAssertEqual(h.service.locationSource, .legacy)
+            h.service.locationManager(CLLocationManager(), didUpdateLocations: [sample(latitude: 40)])
+            return h
+        }
+        try? await Task.sleep(for: .milliseconds(30))
+        await MainActor.run {
+            h.clock.uptime += 12
+            h.service.locationManager(CLLocationManager(), didUpdateLocations: [sample(latitude: 40)])
+        }
+        try? await Task.sleep(for: .milliseconds(30))
+        await MainActor.run {
+            let tracked = h.service.trackedDuration()
+            XCTAssertEqual(tracked[.walkingPace] ?? 0, 12, accuracy: 0.001)
+            XCTAssertEqual(tracked[.nearRest] ?? 0, 0, accuracy: 0.001, "Nothing reports the phone still with the switch off")
+        }
+    }
+
     func testMovingOrTurningTheSwitchOffEndsThePause() async {
         await MainActor.run {
             let h = LiveTestHarness(isStudyApp: false, pauseWhenStill: true)
