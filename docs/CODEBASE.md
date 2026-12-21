@@ -236,7 +236,8 @@ fallback gets no allowance, since the start was already missed. The log is kept 
 `com.fogofwalk.pauseWhenStill.missedWalks`, and Settings lists it under the switch.
 
 Tracked time (normal Fog only): `LocationService.trackedDuration` reports what the phone was
-doing while tracking was not paused in the past 24 hours, as seconds per `TrackedActivity`.
+doing while tracking was not paused in a window of up to a week (24 hours by default), as
+seconds per `TrackedActivity`.
 Each live update or legacy fix adds the time since the previous one, measured on `uptime`,
 unless that was more than `trackedGapLimit` (30 seconds) ago or the live source reports the
 phone still. `lastRestingSpot` is where the live source last reported the phone still, whatever
@@ -246,18 +247,18 @@ A fix within `nearRestRadius` (100 m) of it, or within the fix's own error radiu
 counts as near where it rested; any other fix counts as walking pace or, from
 `fasterThanWalking` (2.5 m/s), faster; a live update with no usable fix counts as waiting for a
 location. Legacy tracking of a phone that is not moving delivers no fixes, so that time is not
-counted. `TrackedTime` keeps the seconds in hour buckets for a day, saved under
+counted. `TrackedTime` keeps the seconds in hour buckets for a week, saved under
 `com.fogofwalk.pauseWhenStill.trackedTime` at most once a minute and whenever a pause begins.
-Settings lists the four totals under the paused time while the switch is on, or once any
-reaches a minute.
+Settings lists the four totals for the past 24 hours and again for the past 7 days under the
+paused time while the switch is on, or once any weekly total reaches a minute.
 
 Paused time: a pause opens when the live source reports the phone still and closes when it
 reports movement or `syncSourceWithPauseWhenStill` chooses legacy (switch off, fallback, lost
 Always). A foreground replacement or a relaunched live source continues the open pause, so one
 left open when iOS ended the app counts until the app runs again. Closed pauses from the past
-day are kept under `com.fogofwalk.pauseWhenStill.pauses`, and the open one's start under
+week are kept under `com.fogofwalk.pauseWhenStill.pauses`, and the open one's start under
 `com.fogofwalk.pauseWhenStill.pauseStartedAt`. Times are wall-clock. Settings shows the start of
-the current pause in the status line and `pausedDuration` (the past hour and the past 24 hours, each
+the current pause in the status line and `pausedDuration` (the past hour, the past 24 hours and the past 7 days, each
 clipped to its window) below it, refreshed each minute. Study keeps none of this.
 
 The setting lives on `LocationService`, not `GridSettings`, because the source must be chosen

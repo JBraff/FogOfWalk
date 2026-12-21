@@ -19,9 +19,10 @@ enum TrackedActivity: String, CaseIterable {
     }
 }
 
-/// Seconds of unpaused tracking per activity, kept in hour buckets for the past day.
+/// Seconds of unpaused tracking per activity, kept in hour buckets for the past week.
 struct TrackedTime: Codable, Equatable {
-    static let retention: TimeInterval = 24 * 60 * 60
+    static let day: TimeInterval = 24 * 60 * 60
+    static let retention: TimeInterval = 7 * day
     private static let hour: TimeInterval = 60 * 60
 
     /// Hours since the reference date, each holding seconds by `TrackedActivity.rawValue`.
@@ -36,10 +37,10 @@ struct TrackedTime: Codable, Equatable {
         hours[hour, default: [:]][activity.rawValue, default: 0] += seconds
     }
 
-    /// Seconds per activity in the day before `now`. The hour that day starts in counts in
-    /// proportion to its overlap.
-    func totals(now: Date = Date()) -> [TrackedActivity: TimeInterval] {
-        let from = now.timeIntervalSinceReferenceDate - Self.retention
+    /// Seconds per activity in the `window` before `now`, at most a week. The hour the window
+    /// starts in counts in proportion to its overlap.
+    func totals(inPast window: TimeInterval = day, now: Date = Date()) -> [TrackedActivity: TimeInterval] {
+        let from = now.timeIntervalSinceReferenceDate - min(window, Self.retention)
         var totals: [TrackedActivity: TimeInterval] = [:]
         for (hour, seconds) in hours {
             let end = TimeInterval(hour + 1) * Self.hour

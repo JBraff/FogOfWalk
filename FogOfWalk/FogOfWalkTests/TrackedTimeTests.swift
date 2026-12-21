@@ -25,14 +25,26 @@ final class TrackedTimeTests: XCTestCase {
                        "The oldest hour has left the day and the next is still whole")
     }
 
-    func testOlderHoursAreDroppedAndTheRestSurvivesCoding() throws {
+    func testSevenDayTotalsIncludeEarlierDays() {
         var tracked = TrackedTime()
-        tracked.add(600, to: .walkingPace, at: noon.addingTimeInterval(-30 * hour))
-        tracked.add(300, to: .walkingPace, at: noon.addingTimeInterval(-23 * hour))
+        tracked.add(600, to: .walkingPace, at: noon.addingTimeInterval(-6.5 * 24 * hour))
+        tracked.add(300, to: .walkingPace, at: noon.addingTimeInterval(-30 * hour))
+        tracked.add(60, to: .walkingPace, at: noon)
+
+        XCTAssertEqual(tracked.totals(now: noon)[.walkingPace] ?? 0, 60, accuracy: 0.001)
+        XCTAssertEqual(tracked.totals(inPast: TrackedTime.retention, now: noon)[.walkingPace] ?? 0, 960, accuracy: 0.001)
+        XCTAssertEqual(tracked.totals(inPast: 30 * TrackedTime.day, now: noon), tracked.totals(inPast: TrackedTime.retention, now: noon),
+                       "A window longer than a week sees only the week that is kept")
+    }
+
+    func testHoursOlderThanAWeekAreDroppedAndTheRestSurvivesCoding() throws {
+        var tracked = TrackedTime()
+        tracked.add(600, to: .walkingPace, at: noon.addingTimeInterval(-8 * 24 * hour))
+        tracked.add(300, to: .walkingPace, at: noon.addingTimeInterval(-6 * 24 * hour))
         tracked.add(60, to: .noFix, at: noon)
 
         var expected = TrackedTime()
-        expected.add(300, to: .walkingPace, at: noon.addingTimeInterval(-23 * hour))
+        expected.add(300, to: .walkingPace, at: noon.addingTimeInterval(-6 * 24 * hour))
         expected.add(60, to: .noFix, at: noon)
         XCTAssertEqual(tracked, expected)
         XCTAssertEqual(try JSONDecoder().decode(TrackedTime.self, from: JSONEncoder().encode(tracked)), tracked)

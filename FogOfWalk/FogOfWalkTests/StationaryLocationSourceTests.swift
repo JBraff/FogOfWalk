@@ -647,11 +647,12 @@ final class StationaryLocationSourceTests: XCTestCase {
         }
     }
 
-    func testPausedTimeCountsOnlyThePastDayAndSurvivesARelaunch() async throws {
+    func testPausedTimeCountsOnlyItsWindowAndSurvivesARelaunch() async throws {
         await MainActor.run {
             let hour: TimeInterval = 60 * 60
             let now = Date()
-            let pauses = [DateInterval(start: now.addingTimeInterval(-30 * hour), end: now.addingTimeInterval(-25 * hour)),
+            let pauses = [DateInterval(start: now.addingTimeInterval(-8 * 24 * hour), end: now.addingTimeInterval(-6 * 24 * hour)),
+                          DateInterval(start: now.addingTimeInterval(-30 * hour), end: now.addingTimeInterval(-25 * hour)),
                           DateInterval(start: now.addingTimeInterval(-25 * hour), end: now.addingTimeInterval(-22 * hour)),
                           DateInterval(start: now.addingTimeInterval(-3 * hour), end: now.addingTimeInterval(-2 * hour))]
             let defaults = UserDefaults(suiteName: "fog-live-test-\(UUID().uuidString)")!
@@ -659,6 +660,8 @@ final class StationaryLocationSourceTests: XCTestCase {
             let h = LiveTestHarness(isStudyApp: false, pauseWhenStill: true, defaults: defaults)
             XCTAssertEqual(h.service.pausedDuration(now: now), 3 * hour, accuracy: 1,
                            "Two hours of the straddling pause and the whole recent one")
+            XCTAssertEqual(h.service.pausedDuration(inPast: LocationService.pauseRetention, now: now), 33 * hour, accuracy: 1,
+                           "The week holds a day of the pause that began eight days ago and all of the others")
             XCTAssertEqual(h.service.pausedDuration(inPast: hour, now: now.addingTimeInterval(-90 * 60)), 30 * 60, accuracy: 1,
                            "An hour-long window catches only the last half hour of the recent pause")
 
