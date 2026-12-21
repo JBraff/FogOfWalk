@@ -89,11 +89,16 @@ struct SettingsView: View {
                                     let tracked = locationService.trackedDuration(inPast: window, now: context.date)
                                     VStack(alignment: .leading, spacing: 6) {
                                         Text("Tracking in the past \(name)")
-                                        ForEach(TrackedActivity.allCases, id: \.self) { activity in
+                                        let full = TrackedActivity.allCases.filter { $0 != .lowerAccuracy }
+                                        LabeledContent("Full accuracy requested",
+                                                       value: Duration.seconds(full.reduce(0) { $0 + (tracked[$1] ?? 0) }).formatted(format))
+                                        ForEach(full, id: \.self) { activity in
                                             LabeledContent(activity.settingsLabel,
                                                            value: Duration.seconds(tracked[activity] ?? 0).formatted(format))
                                         }
                                         .foregroundStyle(.secondary)
+                                        LabeledContent(TrackedActivity.lowerAccuracy.settingsLabel,
+                                                       value: Duration.seconds(tracked[.lowerAccuracy] ?? 0).formatted(format))
                                     }
                                     .accessibilityElement(children: .combine)
                                     .accessibilityIdentifier(identifier)

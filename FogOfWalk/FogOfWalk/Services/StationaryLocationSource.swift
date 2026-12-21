@@ -23,6 +23,7 @@ enum StationaryLocationEvent {
 @MainActor
 protocol StationaryLocationSource: AnyObject {
     func start(_ receive: @escaping @MainActor (StationaryLocationEvent) -> Void)
+    func suspendUpdates()
     func stop()
 }
 
@@ -37,8 +38,8 @@ final class LiveStationaryLocationSource: StationaryLocationSource {
 
     func start(_ receive: @escaping @MainActor (StationaryLocationEvent) -> Void) {
         guard task == nil else { return }
-        serviceSession = CLServiceSession(authorization: .always)
-        backgroundSession = CLBackgroundActivitySession()
+        if serviceSession == nil { serviceSession = CLServiceSession(authorization: .always) }
+        if backgroundSession == nil { backgroundSession = CLBackgroundActivitySession() }
         task = Task { @MainActor in
             do {
                 for try await update in CLLocationUpdate.liveUpdates(.fitness) {
@@ -59,9 +60,14 @@ final class LiveStationaryLocationSource: StationaryLocationSource {
         }
     }
 
-    func stop() {
+    // Keep both sessions across a temporary accuracy change while locked.
+    func suspendUpdates() {
         task?.cancel()
         task = nil
+    }
+
+    func stop() {
+        suspendUpdates()
         backgroundSession?.invalidate()
         backgroundSession = nil
         serviceSession?.invalidate()

@@ -181,7 +181,11 @@ the live source cannot run or appears to have missed a walk, until the phone has
 for five minutes or the app next returns to the foreground. Settings lists the past week's
 missed walks with a straight-line minimum distance for each. It also shows when the current pause began
 and how long tracking has been paused in the past hour, the past 24 hours and the past 7 days.
-Below that it splits the past 24 hours, and again the past 7 days, of unpaused tracking into time spent within 100 m of where the phone last rested,
+In the background, sustained slow movement near the last rest temporarily switches
+to hundred-metre positioning. Signs of departure bring back live updates, and a
+timer retries them after 30 seconds so automatic pause can resume. Settings shows
+lower-accuracy time separately from the full-accuracy request estimate.
+Below that it splits the past 24 hours, and again the past 7 days, of regular tracking into time spent within 100 m of where the phone last rested,
 travelling at walking pace, travelling faster, and waiting for a location. Settings shows the
 switch and these details only in admin mode; without it the switch stays on. Whether this saves battery is
 not measured. See the

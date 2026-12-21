@@ -235,6 +235,20 @@ which is 1.5 km at 25 m/s; a fix with no speed is judged at 200 m. A legacy fix 
 fallback gets no allowance, since the start was already missed. The log is kept for a week under
 `com.fogofwalk.pauseWhenStill.missedWalks`, and Settings lists it under the switch.
 
+While backgrounded with Pause When Still running, 20 seconds of slow live fixes
+(under 0.8 m/s, including unknown speed, at most 5 seconds apart, accuracy within
+30 m) within 60 m of a rest accurate to 50 m starts standard updates at hundred-metre
+accuracy before suspending the live feed. The Always and background activity sessions
+stay open. Significant changes remain armed, including the legacy fallback on a
+distant fix. A replay of the entry fix is ignored until the retry is due. A speed
+of 0.8 m/s or more, displacement of 40 m from entry, reaching 100 m from rest,
+uncertain data, a manager error or foregrounding brings the live feed back.
+A 30-second timer also returns to live updates for stationary detection. Background
+suspension can delay the timer, so the next callback checks elapsed time too.
+Only a fresh exit sample accurate to 25 m or better can go to the recorder during
+this interval. The entry fix serves as the missed-walk reference. Switching off
+or losing Always restores the usual manager settings. Study never switches.
+
 Tracked time (normal Fog only): `LocationService.trackedDuration` reports what the phone was
 doing while tracking was not paused in a window of up to a week (24 hours by default), as
 seconds per `TrackedActivity`.
@@ -249,7 +263,11 @@ counts as near where it rested; any other fix counts as walking pace or, from
 location. Legacy tracking of a phone that is not moving delivers no fixes, so that time is not
 counted. `TrackedTime` keeps the seconds in hour buckets for a week, saved under
 `com.fogofwalk.pauseWhenStill.trackedTime` at most once a minute and whenever a pause begins.
-Settings lists the four totals for the past 24 hours and again for the past 7 days under the
+Settings sums the four regular categories as full accuracy requested. Lower accuracy
+is counted separately from entry to exit on uptime, with no gap charged again to
+the next live sample. An interrupted interval is lost on process termination.
+These are tracking estimates, not measurements of GPS hardware use.
+Settings lists the totals for the past 24 hours and again for the past 7 days under the
 paused time while the switch is on, or once any weekly total reaches a minute.
 
 Paused time: a pause opens when the live source reports the phone still and closes when it
