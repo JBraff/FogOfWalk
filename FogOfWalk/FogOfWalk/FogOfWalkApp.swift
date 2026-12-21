@@ -54,6 +54,8 @@ struct FogOfWalkApp: App {
                 .task {
                     // Requests permission if needed. Already-authorized tracking was
                     // re-armed in `init`, which also runs for scene-less background launches.
+                    // Reconcile the launch estimate even if the scene was already active.
+                    services.locationService.setBackgroundTracking(scenePhase == .background)
                     services.locationService.requestPermissionAndStart()
                     services.locationService.recordStudyTrackingState()
 

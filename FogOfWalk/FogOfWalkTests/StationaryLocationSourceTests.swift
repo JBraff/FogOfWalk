@@ -727,7 +727,9 @@ final class StationaryLocationSourceTests: XCTestCase {
             XCTAssertEqual(h.manager.distanceFilter, 15)
             XCTAssertEqual(h.service.trackedDuration()[.lowerAccuracy], 12)
             XCTAssertEqual(h.service.trackedDuration()[.nearRest], 20)
+            XCTAssertTrue(h.manager.allowsBackgroundLocationUpdates)
             h.source.emit(location: sample(latitude: 40.003), stationary: false)
+            XCTAssertFalse(h.manager.allowsBackgroundLocationUpdates)
             XCTAssertEqual(h.service.missedWalks.count, 1)
             XCTAssertEqual(h.service.currentLocation?.coordinate.latitude, 40.003)
             h.source.emit(stationary: true)
@@ -796,8 +798,78 @@ final class StationaryLocationSourceTests: XCTestCase {
         await MainActor.run {
             XCTAssertEqual(h.factory.sources.count, 1)
             XCTAssertEqual(h.source.starts, 2)
+            for _ in 0...20 {
+                h.clock.uptime += 4
+                h.source.emit(location: sample(speed: 0), stationary: false)
+            }
+            XCTAssertEqual(h.source.suspensions, 1, "A delayed pause must not be pre-empted again")
             h.source.emit(stationary: true)
             XCTAssertNotNil(h.service.pauseStartedAt)
+        }
+    }
+
+    func testLowerAccuracyIgnoresCachedFixesAndUncertainDisplacement() async {
+        let h = await MainActor.run {
+            let h = LiveTestHarness(isStudyApp: false, pauseWhenStill: true)
+            dwell(h)
+            for fix in [sample(latitude: 41, time: Date().addingTimeInterval(-1)),
+                        sample(latitude: 41, time: Date().addingTimeInterval(-60)),
+                        sample(latitude: 40.00045, accuracy: 65),
+                        sample(latitude: 40.006, accuracy: 1000)] {
+                h.service.locationManager(CLLocationManager(), didUpdateLocations: [fix])
+            }
+            return h
+        }
+        try? await Task.sleep(for: .milliseconds(30))
+        await MainActor.run {
+            XCTAssertEqual(h.manager.desiredAccuracy, kCLLocationAccuracyHundredMeters)
+            XCTAssertEqual(h.source.starts, 1)
+            XCTAssertEqual(h.service.locationSource, .liveUpdates)
+            h.service.locationManager(CLLocationManager(), didUpdateLocations: [
+                sample(latitude: 40.0007, accuracy: 65)])
+        }
+        try? await Task.sleep(for: .milliseconds(30))
+        await MainActor.run { XCTAssertEqual(h.source.starts, 2) }
+    }
+
+    func testPreciseExitAnchorsFixlessPauseAndTimeSavesAtPause() async {
+        let h = await MainActor.run {
+            let h = LiveTestHarness(isStudyApp: false, pauseWhenStill: true)
+            dwell(h)
+            h.clock.uptime += 30
+            h.service.locationManager(CLLocationManager(), didUpdateLocations: [sample(speed: 0)])
+            return h
+        }
+        try? await Task.sleep(for: .milliseconds(30))
+        await MainActor.run {
+            let key = LocationService.trackedTimeKey
+            @MainActor func savedSeconds(_ data: Data?) -> Double {
+                guard let data, let saved = try? JSONDecoder().decode(TrackedTime.self, from: data) else { return -1 }
+                return saved.totals()[.lowerAccuracy] ?? 0
+            }
+            XCTAssertEqual(savedSeconds(h.defaults.data(forKey: key)), 0)
+            h.source.emit(stationary: true)
+            XCTAssertEqual(savedSeconds(h.defaults.data(forKey: key)), 30)
+            h.source.emit(location: sample(latitude: 40.003), stationary: false)
+            XCTAssertEqual(h.service.missedWalks.count, 1)
+        }
+    }
+
+    func testSignificantChangeRecoversStalledHandoffBeforeFirstLiveUpdate() async {
+        let h = await MainActor.run {
+            let h = LiveTestHarness(isStudyApp: false, pauseWhenStill: true)
+            dwell(h)
+            h.service.setBackgroundTracking(false)
+            XCTAssertTrue(h.manager.allowsBackgroundLocationUpdates)
+            h.service.locationManager(CLLocationManager(), didUpdateLocations: [
+                sample(latitude: 40.006, accuracy: 50)])
+            return h
+        }
+        try? await Task.sleep(for: .milliseconds(30))
+        await MainActor.run {
+            XCTAssertEqual(h.service.locationSource, .legacy)
+            XCTAssertTrue(h.manager.allowsBackgroundLocationUpdates)
+            XCTAssertEqual(h.source.stops, 1)
         }
     }
 
@@ -806,7 +878,7 @@ final class StationaryLocationSourceTests: XCTestCase {
             let h = LiveTestHarness(isStudyApp: false, pauseWhenStill: true)
             dwell(h)
             h.service.locationManager(CLLocationManager(), didUpdateLocations: [
-                sample(latitude: 40.006, accuracy: 1000)])
+                sample(latitude: 40.006, accuracy: 120)])
             return h
         }
         try? await Task.sleep(for: .milliseconds(30))

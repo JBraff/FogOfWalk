@@ -62,6 +62,8 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     private let makeStationarySource: @MainActor () -> StationaryLocationSource
     private var stationarySource: StationaryLocationSource?
     @ObservationIgnored private var inBackground = false
+    @ObservationIgnored private var usedLowerAccuracySinceRest = false
+    @ObservationIgnored private var awaitingLiveUpdate = false
     @ObservationIgnored private var nearSince: TimeInterval?
     @ObservationIgnored private var lowerAccuracyStart: (uptime: TimeInterval, anchor: CLLocation)?
     @ObservationIgnored private var accuracyRetry: Task<Void, Never>?
@@ -103,7 +105,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     @ObservationIgnored private var restingPointIsAssumed = false
     static let restingPointAssumedKey = "com.fogofwalk.pauseWhenStill.restingPointAssumed"
     static let restingPointBootKey = "com.fogofwalk.pauseWhenStill.restingPointBoot"
-    /// The live source recorded `currentLocation` and has been the source ever since. A
+    /// Live tracking (including a precise handoff fix) recorded `currentLocation`. A
     /// foreground replacement keeps it; a change of source clears it.
     @ObservationIgnored private var lastFixIsLive = false
     /// How long an on-time resume may take to deliver its first fix. At driving speed that fix
@@ -233,6 +235,10 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
             activity = .noFix
         }
         trackedTime.add(now - last, to: activity, at: Date())
+        markTrackedTimeChanged(at: now)
+    }
+
+    private func markTrackedTimeChanged(at now: TimeInterval) {
         trackedTimeIsUnsaved = true
         if trackedTimeSavedAt.map({ now - $0 >= Self.trackedTimeSaveInterval }) ?? true {
             saveTrackedTime(at: now)
@@ -248,7 +254,9 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     // Wait for sustained, slow, accurate samples. Leave room inside the 100 m
     // boundary to catch departures before the phone is outside the resting area.
     private func considerLowerAccuracy(_ fix: CLLocation?, stationary: Bool) {
-        guard inBackground, !isStudyApp, pauseWhenStill, !stationary,
+        // Give the resumed sequence uninterrupted time to detect stillness.
+        if stationary { usedLowerAccuracySinceRest = false }
+        guard inBackground, !isStudyApp, pauseWhenStill, !stationary, !usedLowerAccuracySinceRest,
               let fix, let rest = lastRestingSpot,
               (0...50).contains(rest.horizontalAccuracy), fix.horizontalAccuracy <= 30,
               fix.speed < 0.8, fix.distance(from: rest) <= 60 else {
@@ -262,6 +270,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         }
         guard now - since >= 20 else { return }
         nearSince = nil
+        usedLowerAccuracySinceRest = true
         lowerAccuracyStart = (now, fix)
         // Keep significant changes armed. Start standard updates before
         // cancelling liveUpdates, whose accuracy cannot be adjusted.
@@ -284,24 +293,52 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     // also gets checked on the next callback.
     private func checkDeparture(_ fix: CLLocation?, receivedAt: Date) {
         guard let start = lowerAccuracyStart else { return }
-        // Standard updates can first replay the exact fix that triggered entry.
-        if fix?.timestamp == start.anchor.timestamp, uptime() - start.uptime < 30 { return }
+        let expired = uptime() - start.uptime >= 30
         guard let fix, CLLocationCoordinate2DIsValid(fix.coordinate),
-              (0...100).contains(fix.horizontalAccuracy),
+              fix.horizontalAccuracy.isFinite, fix.horizontalAccuracy >= 0,
               (0...15).contains(receivedAt.timeIntervalSince(fix.timestamp)),
               fix.timestamp > start.anchor.timestamp,
-              let rest = lastRestingSpot else { return resumeLiveTracking() }
-        if uptime() - start.uptime >= 30 || fix.speed >= 0.8 ||
-            fix.distance(from: start.anchor) >= 40 || fix.distance(from: rest) >= Self.nearRestRadius {
-            // The manager may still deliver a precise departure sample. Keep
-            // it so a walk or drive need not wait for the next live sample.
-            if fix.horizontalAccuracy <= 25 {
-                currentLocation = fix
-                noteRecordedFix(fix, live: false, still: false)
-                onLocationUpdate?(fix)
-            }
+              let rest = lastRestingSpot else {
+            // Cached manager fixes say nothing about departure.
+            if expired { resumeLiveTracking() }
+            return
+        }
+        let error = fix.horizontalAccuracy
+        let displacement = fix.distance(from: start.anchor)
+        // Standard and significant changes share a delegate here. Require
+        // evidence outside the error radius before taking the legacy fallback.
+        if displacement >= 500 && displacement > error {
+            if error <= 25 { recordHandoffFix(fix) }
+            return fallBackToLegacy()
+        }
+        if expired || fix.speed >= 0.8 || displacement >= max(40, error) ||
+            fix.distance(from: rest) >= max(Self.nearRestRadius, error) {
+            if error <= 25 { recordHandoffFix(fix) }
             resumeLiveTracking()
         }
+    }
+
+    private func handleHandoffFix(_ fix: CLLocation?, receivedAt: Date) {
+        guard let fix, let start = sessionStartedAt, fix.timestamp >= start,
+              (0...15).contains(receivedAt.timeIntervalSince(fix.timestamp)),
+              CLLocationCoordinate2DIsValid(fix.coordinate), fix.horizontalAccuracy.isFinite,
+              fix.horizontalAccuracy >= 0, lastLiveSampleAt.map({ fix.timestamp > $0 }) ?? true else { return }
+        // If live updates stall, keep the significant-change safety net even
+        // for samples too coarse to record. A precise exit may have cleared rest.
+        let distance = (restingPoint ?? currentLocation).map { fix.distance(from: $0) } ?? 0
+        if fix.horizontalAccuracy <= 25 {
+            lastLiveSampleAt = fix.timestamp
+            recordHandoffFix(fix)
+            noteTrackedTime(fix, moving: true)
+        }
+        if distance >= 500 && distance > fix.horizontalAccuracy { fallBackToLegacy() }
+    }
+
+    private func recordHandoffFix(_ fix: CLLocation) {
+        currentLocation = fix
+        // This precise sample can anchor a following pause without a new fix.
+        noteRecordedFix(fix, live: true, still: false)
+        onLocationUpdate?(fix)
     }
 
     private func resumeLiveTracking() {
@@ -323,8 +360,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         manager.distanceFilter = 15
         let now = uptime()
         trackedTime.addLowerAccuracy(seconds: now - start.uptime, endingAt: Date())
-        trackedTimeIsUnsaved = true
-        saveTrackedTime(at: now)
+        markTrackedTimeChanged(at: now)
         lastTrackedAt = nil
     }
 
@@ -588,7 +624,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     }
 
     /// Normal Fog's bookkeeping for each recorded fix. `live` is whether the live source
-    /// delivered it, and `still` is that source's report; legacy fixes pass false for both.
+    /// delivered it or it was a precise handoff sample. Legacy fixes pass false for both.
     private func noteRecordedFix(_ fix: CLLocation, live: Bool, still: Bool) {
         lastFixIsLive = live
         guard !isStudyApp, (0...100).contains(fix.horizontalAccuracy) else { return }
@@ -645,6 +681,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         liveStationary = nil
         lastLiveSampleAt = nil
         manager.stopUpdatingLocation()
+        awaitingLiveUpdate = false
         endLowerAccuracy()
         manager.stopMonitoringSignificantLocationChanges()
         manager.allowsBackgroundLocationUpdates = false
@@ -700,8 +737,9 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         if lowerAccuracyStart != nil {
             // Significant changes stay armed across both handoffs.
             callbackEpoch.withLock { $0 &+= 1 }
-            manager.stopUpdatingLocation()
-            manager.allowsBackgroundLocationUpdates = false
+            // Keep standard updates running at normal accuracy until the
+            // asynchronous sequence actually delivers its first update.
+            awaitingLiveUpdate = true
             endLowerAccuracy()
         } else {
             stopLocationConsumers()
@@ -742,6 +780,11 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
                 diagnostics.recordLifecycle("live_update", detail: "stationary=\(stationary) \(diagnostic)")
             }
             if blocked, !isStudyApp { return fallBackToLegacy() }
+            if awaitingLiveUpdate {
+                awaitingLiveUpdate = false
+                manager.stopUpdatingLocation()
+                manager.allowsBackgroundLocationUpdates = false
+            }
             // The sequence delivers about once a second while moving; write observed state
             // only when it changes so views are not invalidated on every update.
             if liveStationary != stationary {
@@ -881,12 +924,17 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         let epoch = callbackEpoch.withLock { $0 }
         Task { @MainActor [weak self] in
             guard let self else { return }
+            if epoch == self.callbackEpoch.withLock({ $0 }) {
+                if self.lowerAccuracyStart != nil {
+                    return self.checkDeparture(locations.last, receivedAt: receivedAt)
+                }
+                if self.awaitingLiveUpdate {
+                    return self.handleHandoffFix(locations.last, receivedAt: receivedAt)
+                }
+            }
             if epoch == self.callbackEpoch.withLock({ $0 }), self.showsMissedWalk(locations.last) {
                 self.diagnostics.recordLifecycle("missed_walk_suspected", detail: nil)
                 return self.fallBackToLegacy()
-            }
-            if epoch == self.callbackEpoch.withLock({ $0 }), self.lowerAccuracyStart != nil {
-                return self.checkDeparture(locations.last, receivedAt: receivedAt)
             }
             guard !self.isStudyTrackingDisabled,
                   self.locationSource == .legacy,
@@ -936,6 +984,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         Task { @MainActor [weak self] in
             guard let self, epoch == self.callbackEpoch.withLock({ $0 }) else { return }
             if self.lowerAccuracyStart != nil { return self.resumeLiveTracking() }
+            if self.awaitingLiveUpdate { return self.fallBackToLegacy() }
             guard self.locationSource == .legacy else { return }
             let nsError = error as NSError
             self.diagnostics.recordLifecycle(

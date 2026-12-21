@@ -239,12 +239,16 @@ While backgrounded with Pause When Still running, 20 seconds of slow live fixes
 (under 0.8 m/s, including unknown speed, at most 5 seconds apart, accuracy within
 30 m) within 60 m of a rest accurate to 50 m starts standard updates at hundred-metre
 accuracy before suspending the live feed. The Always and background activity sessions
-stay open. Significant changes remain armed, including the legacy fallback on a
-distant fix. A replay of the entry fix is ignored until the retry is due. A speed
-of 0.8 m/s or more, displacement of 40 m from entry, reaching 100 m from rest,
-uncertain data, a manager error or foregrounding brings the live feed back.
-A 30-second timer also returns to live updates for stationary detection. Background
-suspension can delay the timer, so the next callback checks elapsed time too.
+stay open. Only one interval is allowed until the next stationary report, so
+the resumed sequence can detect stillness without repeated interruptions.
+Significant changes remain armed. While standard updates share the delegate,
+a fresh fix at least 500 m away must also exceed its error radius to trigger
+legacy fallback. Cached fixes are ignored. Speed of at least 0.8 m/s, displacement
+of 40 m from entry or reaching 100 m from rest brings back the live feed. Both
+distance thresholds expand to the reported error radius if larger.
+A manager error, foregrounding or a 30-second timer also returns to live updates.
+Suspension can delay the timer, so the next callback checks elapsed time too.
+Standard updates continue at normal accuracy until the first live update.
 Only a fresh exit sample accurate to 25 m or better can go to the recorder during
 this interval. The entry fix serves as the missed-walk reference. Switching off
 or losing Always restores the usual manager settings. Study never switches.
