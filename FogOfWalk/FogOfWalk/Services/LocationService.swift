@@ -109,7 +109,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     private(set) var missedWalks: [MissedWalk]
     static let missedWalksKey = "com.fogofwalk.pauseWhenStill.missedWalks"
     static let missedWalkRetention: TimeInterval = 7 * 24 * 60 * 60
-    /// Pauses that ended in the past day, oldest first, and the start of the current one. A
+    /// Pauses that ended in the past week, oldest first, and the start of the current one. A
     /// pause runs from the live source's first report that the phone is still until it reports
     /// movement or legacy tracking takes over. A replaced or relaunched live source continues
     /// it, so a pause left open when iOS ended the app counts until the app runs again.
@@ -117,7 +117,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     private(set) var pauseStartedAt: Date?
     static let pausesKey = "com.fogofwalk.pauseWhenStill.pauses"
     static let pauseStartedAtKey = "com.fogofwalk.pauseWhenStill.pauseStartedAt"
-    static let pauseRetention: TimeInterval = 24 * 60 * 60
+    static let pauseRetention: TimeInterval = 7 * 24 * 60 * 60
     /// What the phone was doing while tracking was not paused, for Settings. Each tracking
     /// event adds the time since the previous one, unless that was more than
     /// `trackedGapLimit` ago or the live source reported the phone still. It is saved once a
@@ -169,7 +169,8 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     }
 
     /// How long Pause When Still has paused tracking in the `window` before `now`, for Settings.
-    func pausedDuration(inPast window: TimeInterval = pauseRetention, now: Date = Date()) -> TimeInterval {
+    /// Only the past week is kept.
+    func pausedDuration(inPast window: TimeInterval = TrackedTime.day, now: Date = Date()) -> TimeInterval {
         let from = now.addingTimeInterval(-window)
         let current = pauseStartedAt.map { [DateInterval(start: $0, end: max($0, now))] } ?? []
         return (pauses + current).reduce(0) {
@@ -195,9 +196,10 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         }
     }
 
-    /// Seconds of unpaused tracking per activity in the 24 hours before `now`, for Settings.
-    func trackedDuration(now: Date = Date()) -> [TrackedActivity: TimeInterval] {
-        trackedTime.totals(now: now)
+    /// Seconds of unpaused tracking per activity in the `window` before `now`, for Settings.
+    /// Only the past week is kept.
+    func trackedDuration(inPast window: TimeInterval = TrackedTime.day, now: Date = Date()) -> [TrackedActivity: TimeInterval] {
+        trackedTime.totals(inPast: window, now: now)
     }
 
     /// Counts the time since the previous tracking event toward what `fix` shows the phone

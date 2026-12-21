@@ -34,7 +34,7 @@ final class StatsSheetTabsTests: XCTestCase {
         continueAfterFailure = false
         allowLocationIfAsked()
         let hour = Int(Date().timeIntervalSinceReferenceDate / 3_600)
-        let saved = #"{"hours":{"\#(hour)":{"nearRest":18300,"walkingPace":4200,"faster":1500,"noFix":0}}}"#
+        let saved = #"{"hours":{"\#(hour)":{"nearRest":18300,"walkingPace":4200,"faster":1500,"noFix":0},"\#(hour - 72)":{"walkingPace":3600}}}"#
         let app = XCUIApplication()
         app.launchArguments = ["-com.fogofwalk.adminMode", "YES",
                                "-com.fogofwalk.pauseWhenStill.trackedTime",
@@ -51,6 +51,12 @@ final class StatsSheetTabsTests: XCTestCase {
                      "Faster, 25 min", "Waiting for a location, 0 min"] {
             XCTAssertTrue(tracked.label.contains(part), "\(part) missing from: \(tracked.label)")
         }
+        let week = app.descendants(matching: .any)["pauseWhenStillTrackedTimeWeek"]
+        for _ in 0..<4 where !week.isHittable { app.swipeUp() }
+        XCTAssertTrue(week.waitForExistence(timeout: 5), "Admin Settings must show the 7-day breakdown")
+        XCTAssertTrue(week.label.contains("past 7 days"), week.label)
+        XCTAssertTrue(week.label.contains("At walking pace, 2 hr, 10 min"),
+                      "The week adds the hour from three days ago: \(week.label)")
     }
 
     // Regression: a replacement in the Settings tab left the Atlas showing a place it removed.

@@ -75,25 +75,29 @@ struct SettingsView: View {
                             TimelineView(.everyMinute) { context in
                                 let lastHour = Duration.seconds(locationService.pausedDuration(inPast: 60 * 60, now: context.date))
                                 let lastDay = Duration.seconds(locationService.pausedDuration(now: context.date))
-                                Text("Paused \(lastHour.formatted(format)) in the past hour and \(lastDay.formatted(format)) in the past 24 hours.")
+                                let lastWeek = Duration.seconds(locationService.pausedDuration(inPast: TrackedTime.retention, now: context.date))
+                                Text("Paused \(lastHour.formatted(format)) in the past hour, \(lastDay.formatted(format)) in the past 24 hours and \(lastWeek.formatted(format)) in the past 7 days.")
                                     .foregroundStyle(.secondary)
                                     .accessibilityIdentifier("pauseWhenStillPausedTime")
                             }
                         }
                         if locationService.pauseWhenStill
-                            || locationService.trackedDuration().values.contains(where: { $0 >= 60 }) {
-                            TimelineView(.everyMinute) { context in
-                                let tracked = locationService.trackedDuration(now: context.date)
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text("Tracking in the past 24 hours")
-                                    ForEach(TrackedActivity.allCases, id: \.self) { activity in
-                                        LabeledContent(activity.settingsLabel,
-                                                       value: Duration.seconds(tracked[activity] ?? 0).formatted(format))
+                            || locationService.trackedDuration(inPast: TrackedTime.retention).values.contains(where: { $0 >= 60 }) {
+                            ForEach([(TrackedTime.day, "24 hours", "pauseWhenStillTrackedTime"),
+                                     (TrackedTime.retention, "7 days", "pauseWhenStillTrackedTimeWeek")], id: \.2) { window, name, identifier in
+                                TimelineView(.everyMinute) { context in
+                                    let tracked = locationService.trackedDuration(inPast: window, now: context.date)
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Text("Tracking in the past \(name)")
+                                        ForEach(TrackedActivity.allCases, id: \.self) { activity in
+                                            LabeledContent(activity.settingsLabel,
+                                                           value: Duration.seconds(tracked[activity] ?? 0).formatted(format))
+                                        }
+                                        .foregroundStyle(.secondary)
                                     }
-                                    .foregroundStyle(.secondary)
+                                    .accessibilityElement(children: .combine)
+                                    .accessibilityIdentifier(identifier)
                                 }
-                                .accessibilityElement(children: .combine)
-                                .accessibilityIdentifier("pauseWhenStillTrackedTime")
                             }
                         }
                         if locationService.pauseWhenStillNeedsAlways {
