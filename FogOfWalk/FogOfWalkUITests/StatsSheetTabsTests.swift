@@ -34,7 +34,7 @@ final class StatsSheetTabsTests: XCTestCase {
         continueAfterFailure = false
         allowLocationIfAsked()
         let hour = Int(Date().timeIntervalSinceReferenceDate / 3_600)
-        let saved = #"{"hours":{"\#(hour)":{"nearRest":18300,"walkingPace":4200,"faster":1500,"noFix":0},"\#(hour - 72)":{"walkingPace":3600}}}"#
+        let saved = #"{"hours":{"\#(hour)":{"nearRest":18300,"walkingPace":4200,"faster":1500,"noFix":0,"lowerAccuracy":600},"\#(hour - 72)":{"walkingPace":3600}}}"#
         let app = XCUIApplication()
         app.launchArguments = ["-com.fogofwalk.adminMode", "YES",
                                "-com.fogofwalk.pauseWhenStill.trackedTime",
@@ -47,7 +47,8 @@ final class StatsSheetTabsTests: XCTestCase {
         let tracked = app.descendants(matching: .any)["pauseWhenStillTrackedTime"]
         for _ in 0..<4 where !tracked.exists { app.swipeUp() }
         XCTAssertTrue(tracked.waitForExistence(timeout: 5), "Admin Settings must show the tracking breakdown")
-        for part in ["Near where it last rested, 5 hr, 5 min", "At walking pace, 1 hr, 10 min",
+        for part in ["Full accuracy requested, 6 hr, 40 min", "Lower accuracy near rest, 10 min",
+                     "Near where it last rested, 5 hr, 5 min", "At walking pace, 1 hr, 10 min",
                      "Faster, 25 min", "Waiting for a location, 0 min"] {
             XCTAssertTrue(tracked.label.contains(part), "\(part) missing from: \(tracked.label)")
         }
@@ -55,6 +56,8 @@ final class StatsSheetTabsTests: XCTestCase {
         for _ in 0..<4 where !week.isHittable { app.swipeUp() }
         XCTAssertTrue(week.waitForExistence(timeout: 5), "Admin Settings must show the 7-day breakdown")
         XCTAssertTrue(week.label.contains("past 7 days"), week.label)
+        XCTAssertTrue(week.label.contains("Full accuracy requested, 7 hr, 40 min"), week.label)
+        XCTAssertTrue(week.label.contains("Lower accuracy near rest, 10 min"), week.label)
         XCTAssertTrue(week.label.contains("At walking pace, 2 hr, 10 min"),
                       "The week adds the hour from three days ago: \(week.label)")
     }

@@ -89,11 +89,16 @@ struct SettingsView: View {
                                     let tracked = locationService.trackedDuration(inPast: window, now: context.date)
                                     VStack(alignment: .leading, spacing: 6) {
                                         Text("Tracking in the past \(name)")
-                                        ForEach(TrackedActivity.allCases, id: \.self) { activity in
+                                        let full = TrackedActivity.allCases.filter { $0 != .lowerAccuracy }
+                                        LabeledContent("Full accuracy requested",
+                                                       value: Duration.seconds(full.reduce(0) { $0 + (tracked[$1] ?? 0) }).formatted(format))
+                                        ForEach(full, id: \.self) { activity in
                                             LabeledContent(activity.settingsLabel,
                                                            value: Duration.seconds(tracked[activity] ?? 0).formatted(format))
                                         }
                                         .foregroundStyle(.secondary)
+                                        LabeledContent(TrackedActivity.lowerAccuracy.settingsLabel,
+                                                       value: Duration.seconds(tracked[.lowerAccuracy] ?? 0).formatted(format))
                                     }
                                     .accessibilityElement(children: .combine)
                                     .accessibilityIdentifier(identifier)
@@ -123,7 +128,7 @@ struct SettingsView: View {
                     } header: {
                         Text("Battery")
                     } footer: {
-                        Text("Stops locating while your phone is still and starts again when you move, which should use less battery. This is experimental. A missed walk is one whose start iOS didn't record. Its time is when tracking caught up, and its distance is a straight line, so the walk was at least that long. Tracking shows what your phone was doing while not paused: moving within 100 m of where it last rested, travelling at walking pace or faster, or waiting for a location.")
+                        Text("Stops locating while your phone is still and starts again when you move, which should use less battery. This is experimental. A missed walk is one whose start iOS didn't record. Its time is when tracking caught up, and its distance is a straight line, so the walk was at least that long. Tracking shows what your phone was doing while not paused: moving within 100 m of where it last rested, travelling at walking pace or faster, or waiting for a location. Lower accuracy near rest is time spent on low-power positioning instead, a few minutes at a time.")
                     }
                 }
 

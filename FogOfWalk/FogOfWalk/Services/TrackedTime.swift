@@ -8,12 +8,14 @@ enum TrackedActivity: String, CaseIterable {
     case faster
     /// The live source reported movement without a usable fix.
     case noFix
+    case lowerAccuracy
 
     var settingsLabel: String {
         switch self {
         case .nearRest:    "Near where it last rested"
         case .walkingPace: "At walking pace"
         case .faster:      "Faster"
+        case .lowerAccuracy: "Lower accuracy near rest"
         case .noFix:       "Waiting for a location"
         }
     }
@@ -35,6 +37,17 @@ struct TrackedTime: Codable, Equatable {
             hours = hours.filter { $0.key >= oldest }
         }
         hours[hour, default: [:]][activity.rawValue, default: 0] += seconds
+    }
+
+    /// A suspended process can wake hours after the scheduled return to live tracking.
+    mutating func addLowerAccuracy(seconds: TimeInterval, endingAt end: Date) {
+        var cursor = end.timeIntervalSinceReferenceDate - min(seconds, Self.retention)
+        while cursor < end.timeIntervalSinceReferenceDate {
+            let boundary = ((cursor / Self.hour).rounded(.down) + 1) * Self.hour
+            let next = min(boundary, end.timeIntervalSinceReferenceDate)
+            add(next - cursor, to: .lowerAccuracy, at: Date(timeIntervalSinceReferenceDate: cursor))
+            cursor = next
+        }
     }
 
     /// Seconds per activity in the `window` before `now`, at most a week. The hour the window

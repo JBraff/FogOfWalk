@@ -54,6 +54,8 @@ struct FogOfWalkApp: App {
                 .task {
                     // Requests permission if needed. Already-authorized tracking was
                     // re-armed in `init`, which also runs for scene-less background launches.
+                    // Reconcile the launch estimate even if the scene was already active.
+                    services.locationService.setBackgroundTracking(scenePhase == .background)
                     services.locationService.requestPermissionAndStart()
                     services.locationService.recordStudyTrackingState()
 
@@ -81,6 +83,9 @@ struct FogOfWalkApp: App {
                     // foreground, in case location updates silently stopped while
                     // backgrounded. `.task` above only fires once per process launch,
                     // so it won't catch this on a warm foreground.
+                    if newPhase == .background {
+                        services.locationService.setBackgroundTracking(true)
+                    }
                     if newPhase == .active {
                         services.locationService.restartIfAuthorized(reason: .foreground)
                         // Catches a day rollover that happened while backgrounded, before
@@ -119,6 +124,7 @@ private struct AppServices {
         ExplorationRecorder.connect(location: location, store: s, landmarks: landmarks,
                                     geocoder: geocoder, landmarkSource: landmarkSource,
                                     flightMode: flight)
+        location.setBackgroundTracking(UIApplication.shared.applicationState == .background)
         location.restartIfAuthorized(reason: .launch)
         locationService = location
         store = s

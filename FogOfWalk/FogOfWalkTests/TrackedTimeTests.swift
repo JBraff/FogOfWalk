@@ -25,6 +25,13 @@ final class TrackedTimeTests: XCTestCase {
                        "The oldest hour has left the day and the next is still whole")
     }
 
+    func testDelayedLowerAccuracyExitSpansMidnightAndDayBoundary() {
+        var tracked = TrackedTime()
+        tracked.addLowerAccuracy(seconds: 26 * hour, endingAt: noon)
+        XCTAssertEqual(tracked.totals(now: noon)[.lowerAccuracy], 24 * hour)
+        XCTAssertEqual(tracked.totals(inPast: 7 * 24 * hour, now: noon)[.lowerAccuracy], 26 * hour)
+    }
+
     func testSevenDayTotalsIncludeEarlierDays() {
         var tracked = TrackedTime()
         tracked.add(600, to: .walkingPace, at: noon.addingTimeInterval(-6.5 * 24 * hour))
