@@ -128,7 +128,7 @@ struct SettingsView: View {
                     } header: {
                         Text("Battery")
                     } footer: {
-                        Text("Stops locating while your phone is still and starts again when you move, which should use less battery. This is experimental. A missed walk is one whose start iOS didn't record. Its time is when tracking caught up, and its distance is a straight line, so the walk was at least that long. Tracking shows what your phone was doing while not paused: moving within 100 m of where it last rested, travelling at walking pace or faster, or waiting for a location.")
+                        Text("Stops locating while your phone is still and starts again when you move, which should use less battery. This is experimental. A missed walk is one whose start iOS didn't record. Its time is when tracking caught up, and its distance is a straight line, so the walk was at least that long. Tracking shows what your phone was doing while not paused: moving within 100 m of where it last rested, travelling at walking pace or faster, or waiting for a location. Lower accuracy near rest is time spent on low-power positioning instead, a few minutes at a time.")
                     }
                 }
 

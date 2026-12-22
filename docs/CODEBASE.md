@@ -235,22 +235,32 @@ which is 1.5 km at 25 m/s; a fix with no speed is judged at 200 m. A legacy fix 
 fallback gets no allowance, since the start was already missed. The log is kept for a week under
 `com.fogofwalk.pauseWhenStill.missedWalks`, and Settings lists it under the switch.
 
-While backgrounded with Pause When Still running, 20 seconds of slow live fixes
-(under 0.8 m/s, including unknown speed, at most 5 seconds apart, accuracy within
-30 m) within 60 m of a rest accurate to 50 m starts standard updates at hundred-metre
-accuracy before suspending the live feed. The Always and background activity sessions
-stay open. Only one interval is allowed until the next stationary report, so
-the resumed sequence can detect stillness without repeated interruptions.
-Significant changes remain armed. While standard updates share the delegate,
-a fresh fix at least 500 m away must also exceed its error radius to trigger
-legacy fallback. Cached fixes are ignored. Speed of at least 0.8 m/s, displacement
-of 40 m from entry or reaching 100 m from rest brings back the live feed. Both
-distance thresholds expand to the reported error radius if larger.
-A manager error, foregrounding or a 30-second timer also returns to live updates.
-Suspension can delay the timer, so the next callback checks elapsed time too.
+While backgrounded with Pause When Still running, `lowerAccuracyDwell` (30 seconds) of slow
+live updates near the last rest starts standard updates at hundred-metre accuracy before
+suspending the live feed. Slow means under 0.8 m/s, including unknown speed, with updates at
+most 15 seconds apart; near means within 60 m, with both the fix and the rest accurate to 100 m. An update without a usable fix is judged by the
+last live fix, so waiting for a location indoors counts too. The Always and background activity
+sessions stay open and significant changes remain armed.
+
+A stretch lasts up to `lowerAccuracyStretch` (5 minutes). The live feed then runs uninterrupted
+for `stillnessCheck` (90 seconds from its first update) so it can report the phone still, before another stretch can
+start. How long iOS takes to do that is not documented, so every third check since the last
+stationary report is long: `longStillnessCheck` (10 minutes), then 20, 30 and so on. A still phone that needs longer than
+90 seconds can therefore pause up to about 20 minutes late, or later if it needs more than 10 minutes.
+A replaced source starts the count over.
+
+A stretch ends early at a speed of at least 0.8 m/s, a displacement of 40 m from entry or on
+reaching 100 m from rest; both distances expand to the reported error radius if larger. It also
+ends when fresh fixes have all been coarser than 100 m for `coarseFixLimit` (30 seconds), since
+those cannot show a walk starting, and on a manager error or foregrounding. Cached fixes are ignored. If
+no fresh fix arrives at all, only the time limit ends the stretch. While standard
+updates share the delegate, a fresh fix at least 500 m away must also exceed its error radius to
+trigger legacy fallback. Suspension can delay the timer, so the next callback checks elapsed time too.
 Standard updates continue at normal accuracy until the first live update.
 Only a fresh exit sample accurate to 25 m or better can go to the recorder during
-this interval. The entry fix serves as the missed-walk reference. Switching off
+this interval, so the first 100 m or so of a walk that starts in a stretch may not clear fog.
+The entry fix serves as the missed-walk reference; when the stretch began without a fresh fix
+it is only assumed, so it arms the fallback but logs nothing. Switching off
 or losing Always restores the usual manager settings. Study never switches.
 
 Tracked time (normal Fog only): `LocationService.trackedDuration` reports what the phone was
@@ -270,7 +280,9 @@ counted. `TrackedTime` keeps the seconds in hour buckets for a week, saved under
 Settings sums the four regular categories as full accuracy requested. Lower accuracy
 is counted separately from entry to exit on uptime, with no gap charged again to
 the next live sample. An interrupted interval is lost on process termination.
-These are tracking estimates, not measurements of GPS hardware use.
+These are tracking estimates, not measurements of GPS hardware use. The full-accuracy total
+is comparable with the sum of the four rows in builds before lower accuracy existed. If it falls
+while paused time also falls, the checks are too short for iOS to notice a still phone.
 Settings lists the totals for the past 24 hours and again for the past 7 days under the
 paused time while the switch is on, or once any weekly total reaches a minute.
 

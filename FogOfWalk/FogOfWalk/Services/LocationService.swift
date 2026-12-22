@@ -62,12 +62,31 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     private let makeStationarySource: @MainActor () -> StationaryLocationSource
     private var stationarySource: StationaryLocationSource?
     @ObservationIgnored private var inBackground = false
-    @ObservationIgnored private var usedLowerAccuracySinceRest = false
+    /// Lower-accuracy stretches since the live source last reported the phone still.
+    @ObservationIgnored private var stretchesSinceRest = 0
+    /// Until this uptime the live source runs uninterrupted, so it can report the phone still.
+    @ObservationIgnored private var checkEndsAt: TimeInterval?
     @ObservationIgnored private var awaitingLiveUpdate = false
     @ObservationIgnored private var nearSince: TimeInterval?
-    @ObservationIgnored private var lowerAccuracyStart: (uptime: TimeInterval, anchor: CLLocation)?
+    private struct LowerAccuracyStretch {
+        let uptime: TimeInterval
+        let anchor: CLLocation
+        /// When a fix last was accurate enough to show a departure.
+        var judgedAt: TimeInterval
+    }
+    @ObservationIgnored private var lowerAccuracyStart: LowerAccuracyStretch?
     @ObservationIgnored private var accuracyRetry: Task<Void, Never>?
     private let accuracyRetryDelay: Duration
+    /// How long the phone must seem to stay near its resting spot before accuracy is lowered.
+    static let lowerAccuracyDwell: TimeInterval = 30
+    nonisolated static let lowerAccuracyStretch: TimeInterval = 300
+    /// Full-accuracy time after each stretch. How long iOS takes to notice a still phone is
+    /// not documented, so every third check is long, and each long one adds this much again.
+    static let stillnessCheck: TimeInterval = 90
+    static let longStillnessCheck: TimeInterval = 600
+    /// Longest wait during a stretch while fixes are too coarse to show a departure.
+    static let coarseFixLimit: TimeInterval = 30
+    static let slowSpeed: CLLocationSpeed = 0.8
     private var lastLiveSampleAt: Date?
     private(set) var locationSource: LocationSource
     private(set) var liveStationary: Bool?
@@ -251,27 +270,30 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         if !background { resumeLiveTracking() }
     }
 
-    // Wait for sustained, slow, accurate samples. Leave room inside the 100 m
-    // boundary to catch departures before the phone is outside the resting area.
-    private func considerLowerAccuracy(_ fix: CLLocation?, stationary: Bool) {
-        // Give the resumed sequence uninterrupted time to detect stillness.
-        if stationary { usedLowerAccuracySinceRest = false }
-        guard inBackground, !isStudyApp, pauseWhenStill, !stationary, !usedLowerAccuracySinceRest,
-              let fix, let rest = lastRestingSpot,
-              (0...50).contains(rest.horizontalAccuracy), fix.horizontalAccuracy <= 30,
-              fix.speed < 0.8, fix.distance(from: rest) <= 60 else {
+    // Wait for a sustained dwell near the last rest. An update without a usable fix counts
+    // when the last live fix was there: indoors that can go on for hours. Leave room inside
+    // the 100 m boundary to catch departures before the phone is outside the resting area.
+    private func considerLowerAccuracy(_ fresh: CLLocation?, stationary: Bool) {
+        if stationary {
+            stretchesSinceRest = 0
+            checkEndsAt = nil
+        }
+        guard inBackground, !isStudyApp, pauseWhenStill, !stationary,
+              let fix = fresh ?? (lastFixIsLive ? currentLocation : nil), let rest = lastRestingSpot,
+              (0...100).contains(rest.horizontalAccuracy), (0...100).contains(fix.horizontalAccuracy),
+              fix.speed < Self.slowSpeed, fix.distance(from: rest) <= 60 else {
             nearSince = nil
             return
         }
         let now = uptime()
-        guard let since = nearSince, let last = lastTrackedAt, now - last <= 5 else {
+        guard let since = nearSince, let last = lastTrackedAt, now - last <= 15 else {
             nearSince = now
             return
         }
-        guard now - since >= 20 else { return }
+        guard now - since >= Self.lowerAccuracyDwell, checkEndsAt.map({ now >= $0 }) ?? true else { return }
         nearSince = nil
-        usedLowerAccuracySinceRest = true
-        lowerAccuracyStart = (now, fix)
+        stretchesSinceRest += 1
+        lowerAccuracyStart = LowerAccuracyStretch(uptime: now, anchor: fix, judgedAt: now)
         // Keep significant changes armed. Start standard updates before
         // cancelling liveUpdates, whose accuracy cannot be adjusted.
         callbackEpoch.withLock { $0 &+= 1 }
@@ -281,7 +303,12 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         manager.startUpdatingLocation()
         stationarySource?.suspendUpdates()
         liveStationary = nil
-        setRestingPoint(fix)
+        // Without a fresh fix the phone may already have left, so log no missed walk from here.
+        if fresh != nil {
+            setRestingPoint(fix)
+        } else if restingPoint == nil {
+            setRestingPoint(fix, assumed: true)
+        }
         accuracyRetry = Task { [weak self, accuracyRetryDelay] in
             try? await Task.sleep(for: accuracyRetryDelay)
             guard !Task.isCancelled else { return }
@@ -293,7 +320,8 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     // also gets checked on the next callback.
     private func checkDeparture(_ fix: CLLocation?, receivedAt: Date) {
         guard let start = lowerAccuracyStart else { return }
-        let expired = uptime() - start.uptime >= 30
+        let now = uptime()
+        let expired = now - start.uptime >= Self.lowerAccuracyStretch
         guard let fix, CLLocationCoordinate2DIsValid(fix.coordinate),
               fix.horizontalAccuracy.isFinite, fix.horizontalAccuracy >= 0,
               (0...15).contains(receivedAt.timeIntervalSince(fix.timestamp)),
@@ -311,7 +339,10 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
             if error <= 25 { recordHandoffFix(fix) }
             return fallBackToLegacy()
         }
-        if expired || fix.speed >= 0.8 || displacement >= max(40, error) ||
+        // Fixes too coarse to show a walk starting must not hold off full accuracy for long.
+        if error <= Self.nearRestRadius { lowerAccuracyStart?.judgedAt = now }
+        let blind = error > Self.nearRestRadius && now - start.judgedAt >= Self.coarseFixLimit
+        if expired || blind || fix.speed >= Self.slowSpeed || displacement >= max(40, error) ||
             fix.distance(from: rest) >= max(Self.nearRestRadius, error) {
             if error <= 25 { recordHandoffFix(fix) }
             resumeLiveTracking()
@@ -427,7 +458,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         diagnostics: LocationDiagnosticRecording? = nil,
         isStudyApp: Bool? = nil,
         defaults: UserDefaults = .standard,
-        accuracyRetryDelay: Duration = .seconds(30),
+        accuracyRetryDelay: Duration = .seconds(LocationService.lowerAccuracyStretch),
         fallbackRetryDelay: Duration = .seconds(300),
         uptime: @escaping @MainActor () -> TimeInterval = {
             TimeInterval(clock_gettime_nsec_np(CLOCK_MONOTONIC)) / 1_000_000_000
@@ -683,6 +714,8 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         manager.stopUpdatingLocation()
         awaitingLiveUpdate = false
         endLowerAccuracy()
+        stretchesSinceRest = 0
+        checkEndsAt = nil
         manager.stopMonitoringSignificantLocationChanges()
         manager.allowsBackgroundLocationUpdates = false
         applyMapLocation?(false)
@@ -782,6 +815,8 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
             if blocked, !isStudyApp { return fallBackToLegacy() }
             if awaitingLiveUpdate {
                 awaitingLiveUpdate = false
+                let (thirds, rest) = stretchesSinceRest.quotientAndRemainder(dividingBy: 3)
+                checkEndsAt = uptime() + (rest == 0 ? Self.longStillnessCheck * Double(thirds) : Self.stillnessCheck)
                 manager.stopUpdatingLocation()
                 manager.allowsBackgroundLocationUpdates = false
             }
