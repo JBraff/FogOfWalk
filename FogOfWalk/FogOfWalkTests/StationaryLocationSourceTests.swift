@@ -897,6 +897,105 @@ final class StationaryLocationSourceTests: XCTestCase {
         }
     }
 
+    /// Live updates without a location, for longer than the short check and the dwell.
+    @MainActor
+    private func waitWithoutFixes(_ h: LiveTestHarness) {
+        for _ in 0..<40 {
+            h.clock.uptime += 4
+            h.source.emit(stationary: false)
+        }
+    }
+
+    func testAfterADepartureOnlyAFreshNearFixAllowsAnotherStretch() async {
+        let h = await MainActor.run {
+            let h = LiveTestHarness(isStudyApp: false, pauseWhenStill: true)
+            dwell(h)
+            // About 150 m away and too coarse to record.
+            h.service.locationManager(CLLocationManager(), didUpdateLocations: [
+                sample(latitude: 40.00135, accuracy: 65)])
+            return h
+        }
+        try? await Task.sleep(for: .milliseconds(30))
+        await MainActor.run {
+            XCTAssertEqual(h.source.starts, 2)
+            waitWithoutFixes(h)
+            XCTAssertEqual(h.source.suspensions, 1, "The old fix at the resting spot is out of date")
+            h.source.emit(location: sample(), stationary: false)
+            waitWithoutFixes(h)
+            XCTAssertEqual(h.source.suspensions, 2, "A fresh fix shows the phone is back")
+        }
+    }
+
+    func testADepartureSeenWhileLiveUpdatesRestartAlsoNeedsAFreshFix() async {
+        let h = await MainActor.run {
+            let h = LiveTestHarness(isStudyApp: false, pauseWhenStill: true)
+            dwell(h)
+            return h
+        }
+        await expireStretch(h)
+        await MainActor.run {
+            h.service.locationManager(CLLocationManager(), didUpdateLocations: [
+                sample(latitude: 40.00072, accuracy: 40)])
+        }
+        try? await Task.sleep(for: .milliseconds(30))
+        await MainActor.run {
+            waitWithoutFixes(h)
+            XCTAssertEqual(h.source.suspensions, 1)
+        }
+    }
+
+    func testCoarseFixesAreNotADeparture() async {
+        let h = await MainActor.run {
+            let h = LiveTestHarness(isStudyApp: false, pauseWhenStill: true)
+            dwell(h)
+            h.clock.uptime += 35
+            h.service.locationManager(CLLocationManager(), didUpdateLocations: [sample(accuracy: 150)])
+            return h
+        }
+        try? await Task.sleep(for: .milliseconds(30))
+        await MainActor.run {
+            XCTAssertEqual(h.source.starts, 2)
+            waitWithoutFixes(h)
+            XCTAssertEqual(h.source.suspensions, 2, "Nothing showed the phone leaving")
+        }
+    }
+
+    func testBatchedFixesKeepAPreciseDepartureAndRecordItOnce() async {
+        // (offset milliseconds, latitude, accuracy), the latitudes recorded, and the final source.
+        let near = 40.00072, far = 40.02
+        let cases: [([(Double, Double, Double)], [Double], LocationSource)] = [
+            ([(-2, near, 10), (-1, near, 100)], [near], .liveUpdates),
+            ([(-1, near, 100), (-2, near, 10)], [near], .liveUpdates),
+            ([(-2, 40.0014, 65), (-1, 40.0015, 10)], [40.0015], .liveUpdates),
+            ([(-2, far, 65), (-1, 40.0201, 10)], [40.0201], .legacy),
+            ([(-2, far, 10), (-1, far, 100)], [far], .legacy)
+        ]
+        for (index, (fixes, expected, source)) in cases.enumerated() {
+            let recorded = await MainActor.run { LiveTestLatitudes() }
+            let h = await MainActor.run {
+                let h = LiveTestHarness(isStudyApp: false, pauseWhenStill: true)
+                dwell(h)
+                XCTAssertEqual(h.source.suspensions, 1)
+                h.service.onLocationUpdate = { recorded.values.append($0.coordinate.latitude) }
+                return h
+            }
+            // The batch must be newer than the fix that began the stretch.
+            try? await Task.sleep(for: .milliseconds(30))
+            await MainActor.run {
+                let now = Date()
+                let batch = fixes.map { sample(latitude: $0.1, time: now.addingTimeInterval($0.0 / 1_000), accuracy: $0.2) }
+                h.service.locationManager(CLLocationManager(), didUpdateLocations: batch)
+                h.service.locationManager(CLLocationManager(), didUpdateLocations: batch)
+            }
+            try? await Task.sleep(for: .milliseconds(30))
+            await MainActor.run {
+                XCTAssertEqual(recorded.values, expected, "Case \(index)")
+                XCTAssertEqual(h.service.locationSource, source, "Case \(index)")
+                if source == .liveUpdates { XCTAssertEqual(h.source.starts, 2, "Case \(index)") }
+            }
+        }
+    }
+
     func testAStretchBegunWithoutAFreshFixLogsNoMissedWalk() async {
         let h = await MainActor.run {
             let h = LiveTestHarness(isStudyApp: false, pauseWhenStill: true)
@@ -1378,6 +1477,11 @@ private final class LiveTestHarness {
 @MainActor
 private final class LiveTestClock {
     var uptime: TimeInterval = 0
+}
+
+@MainActor
+private final class LiveTestLatitudes {
+    var values: [Double] = []
 }
 
 @MainActor

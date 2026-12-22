@@ -239,7 +239,8 @@ While backgrounded with Pause When Still running, `lowerAccuracyDwell` (30 secon
 live updates near the last rest starts standard updates at hundred-metre accuracy before
 suspending the live feed. Slow means under 0.8 m/s, including unknown speed, with updates at
 most 15 seconds apart; near means within 60 m, with both the fix and the rest accurate to 100 m. An update without a usable fix is judged by the
-last live fix, so waiting for a location indoors counts too. The Always and background activity
+last live fix, so waiting for a location indoors counts too, unless the phone has since seemed
+to leave: then `lastFixIsLive` is cleared, and only a fresh fix near the rest counts. The Always and background activity
 sessions stay open and significant changes remain armed.
 
 A stretch lasts up to `lowerAccuracyStretch` (5 minutes). The live feed then runs uninterrupted
@@ -258,7 +259,8 @@ updates share the delegate, a fresh fix at least 500 m away must also exceed its
 trigger legacy fallback. Suspension can delay the timer, so the next callback checks elapsed time too.
 Standard updates continue at normal accuracy until the first live update.
 Only a fresh exit sample accurate to 25 m or better can go to the recorder during
-this interval, so the first 100 m or so of a walk that starts in a stretch may not clear fog.
+this interval. Every fix in a batch is considered, in time order. The first 100 m or so of a
+walk that starts in a stretch may still not clear fog.
 The entry fix serves as the missed-walk reference; when the stretch began without a fresh fix
 it is only assumed, so it arms the fallback but logs nothing. Switching off
 or losing Always restores the usual manager settings. Study never switches.
